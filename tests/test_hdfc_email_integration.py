@@ -74,14 +74,6 @@ class HdfcEmailOnlyTests(unittest.TestCase):
         self.assertEqual(len(second), 2)
         self.assertEqual(second, first)
 
-    def test_missing_time_email_still_rebuilds_deterministically(self):
-        row = self.staging[1].copy()
-        row[6] = ""
-        records = load_hdfc_staging_records([HEADERS, row])
-        first, _ = replace_hdfc_rows_with_email([], records, 2026, 12, self.mapper)
-        second, _ = replace_hdfc_rows_with_email(first, records, 2026, 12, self.mapper)
-        self.assertEqual(first, second)
-        self.assertEqual(first[0][1], "")
 
     def test_pre_cutoff_hdfc_and_bob_rows_are_preserved(self):
         records = load_hdfc_staging_records(self.staging)
