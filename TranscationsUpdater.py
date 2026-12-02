@@ -1434,10 +1434,10 @@ def run_transaction_update():
                 sheet_month,
                 map_contact_name,
             )
-            if month_email_records or email_counts["removed_sms_rows"]:
+            if month_email_records or email_counts["removed_existing_hdfc_rows"]:
                 print(
                     f"HDFC email-only update for {sheet_name}: "
-                    f"{email_counts['removed_sms_rows']} legacy HDFC row(s) removed; "
+                    f"{email_counts['removed_existing_hdfc_rows']} legacy HDFC row(s) removed; "
                     f"{email_counts['email_rows']} email row(s) written."
                 )
 
