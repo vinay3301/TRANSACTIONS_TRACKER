@@ -1,64 +1,63 @@
-# HDFC email staging (Stage 2)
+# HDFC email staging and Web App deployment
 
-This folder contains the **manual, staging-only** Apps Script for the HDFC email migration.
+This folder contains the base Google Apps Script implementation for reading HDFC Gmail alerts and staging normalized transactions in the existing transaction workbook. The authenticated Web App additions are in [../../apps-script/HDFC_EMAIL_STAGING_WEB_APP_PATCH.gs](../../apps-script/HDFC_EMAIL_STAGING_WEB_APP_PATCH.gs).
+
+The transaction updater calls this staging endpoint at the start of each run. It is not a Gmail-arrival trigger: the existing Termux-dispatched GitHub Actions workflow starts the updater, which then asks Apps Script to stage new supported emails.
 
 ## What it does
 
-- Reads messages from `alerts@hdfcbank.bank.in` using the Gmail Advanced Service.
-- Considers email alerts received after 30 November 2026; the parser independently enforces the **transaction-date cutoff of 1 December 2026 inclusive**.
-- Supports only the four approved formats: UPI debit, UPI credit, debit-card debit, and ATM withdrawal.
-- Writes normalized records to the existing workbook tab `HDFC_EMAIL_STAGING`.
-- Uses Gmail message ID to skip a message already staged on a previous run.
-- Uses Gmail `internalDate` converted to Asia/Kolkata as the time fallback for UPI messages with no body time. Explicit card/ATM body time takes precedence.
-- Keeps the transaction reference in the staging-only `_reference_id` column for later cross-source matching. VPA and raw email body are never written.
-- Marks new rows `PENDING`; it does not send them to the updater.
+- Reads `alerts@hdfcbank.bank.in` using the Gmail Advanced Service.
+- Uses Gmail message IDs to skip messages already staged.
+- Supports UPI debit, UPI credit, debit-card debit, and ATM withdrawal only.
+- Enforces the transaction-date cutoff of **1 December 2026 inclusive**.
+- Uses Gmail `internalDate` converted to `Asia/Kolkata` as the UPI time fallback; explicit card/ATM times take precedence.
+- Writes normalized records to `HDFC_EMAIL_STAGING`.
+- Stores reference IDs only in the staging metadata column; does not store VPA or raw email bodies.
+- Sets new rows to `PENDING`; the updater does not change the status.
 
-## Explicit non-actions
+## Files
 
-This code does **not**:
-- modify Gmail messages (no read/unread, labels, archive, delete, or send);
-- write to monthly transaction tabs;
-- call GitHub or any webhook;
-- change `TranscationsUpdater.py`, BOB SMS parsing, the existing notification Apps Script, or the live SMS workflow;
-- create a time-driven trigger.
+- `Code.gs`: Gmail query, MIME extraction, HTML-to-text conversion, four-template parser, staging-tab creation, message-ID idempotency, and parser smoke test.
+- `appsscript.json`: V8 runtime, Asia/Kolkata timezone, Gmail Advanced Service, and Gmail read-only plus spreadsheet scopes.
+- `../../apps-script/HDFC_EMAIL_STAGING_WEB_APP_PATCH.gs`: locked staging function and authenticated `doPost()` endpoint.
 
-Run it manually only. No automatic ingestion or production cutover is enabled by this PR.
+The base `Code.gs` can still run `stageHdfcEmails()` manually for controlled testing. Automated updater integration requires applying the Web App patch.
 
-## Setup in the standalone Apps Script project
+## Setup and deployment
 
-1. Open the separate Apps Script project **TRANSACTIONS TRACKER - HDFC EMAIL INGESTION**.
-2. Confirm the Gmail Advanced Service (Gmail API v1) is enabled.
-3. Replace the project's `Code.gs` with `Code.gs` from this folder.
-4. In **Project Settings → Show "appsscript.json" manifest file**, replace the manifest with `appsscript.json` from this folder. The scopes are Gmail read-only plus spreadsheet access; no Gmail modify/send scope is requested.
-5. Under **Project Settings → Script Properties**, add:
-   - Property: `HDFC_STAGING_SPREADSHEET_ID`
-   - Value: `1Gm3vbcktFlKPmHlNRePIVkvREQUJeXLaznjuX4c7iz8`
-6. Save. First run `testHdfcEmailParser` manually. This parser-only smoke test does not access Gmail or Sheets; it checks all four templates, the cutoff, unsupported messages, and VPA exclusion.
-7. Then run `stageHdfcEmails` manually. Approve the requested Gmail read-only and spreadsheet permissions.
-8. Inspect `HDFC_EMAIL_STAGING` in the existing workbook. The first run creates the tab and header row. Later runs append only new Gmail message IDs.
+1. Open the Apps Script project used for HDFC Gmail ingestion.
+2. Enable Gmail Advanced Service (Gmail API v1).
+3. Use this folder's `Code.gs` and `appsscript.json` as the base, or retain equivalent parser/MIME helpers.
+4. Apply the Web App patch: replace `stageHdfcEmails()` with the locked version and add `doPost(e)`, `jsonResponse_()`, and `constantTimeEquals_()`. Keep `HDFC_CONFIG` and existing parser/staging helpers.
+5. In **Project Settings → Script Properties**, set `HDFC_STAGING_SPREADSHEET_ID` to the existing workbook ID and `HDFC_STAGING_WEB_APP_TOKEN` to a long random secret.
+6. Run `testHdfcEmailParser()`. It checks the four templates, cutoff, unsupported-message handling, and VPA exclusion; it does not access Gmail or Sheets.
+7. Deploy as a Web App executing as the script owner. Configure access so GitHub Actions can reach it; `doPost()` validates the shared token.
+8. Add the deployed URL and same token as GitHub Actions secrets `HDFC_STAGING_WEB_APP_URL` and `HDFC_STAGING_WEB_APP_TOKEN`.
+9. Test the endpoint and confirm `ok: true` with aggregate counts. Never paste the token into source control, issues, or logs.
+
+The patch uses `LockService.getScriptLock()` to prevent overlapping staging executions. The endpoint returns aggregate counts only; it does not return message bodies, descriptions, amounts, Gmail IDs, or references.
 
 ## Staging columns
 
 | Column | Purpose |
 |---|---|
-| `gmail_message_id` | Idempotency key; internal only |
+| `gmail_message_id` | Idempotency key |
 | `bank`, `transaction_type`, `direction`, `amount` | Normalized transaction attributes |
-| `transaction_date`, `transaction_time` | Body date and explicit/fallback time |
+| `transaction_date`, `transaction_time` | Transaction date and time |
 | `description` | Sender/merchant/ATM description |
 | `account_last4`, `card_last4`, `location` | Available non-VPA details |
-| `received_at_ist` | Gmail received time in India time |
-| `_reference_id` | Private matching metadata; never copy to normal transaction/report columns |
-| `stage_status` | Starts as `PENDING`; no downstream consumer is connected yet |
+| `received_at_ist` | Gmail received timestamp in India time |
+| `_reference_id` | Staging-only reference metadata |
+| `stage_status` | Starts as `PENDING`; not changed by updater |
 | `staged_at_ist` | Staging timestamp |
 
-The tab is in the existing workbook, so workbook editors may be able to see it. Hiding the tab would not be a security boundary. Do not share the workbook more widely than intended.
+The updater requires the staging tab and validates its header, unique IDs, dates, amounts, directions, and transaction times before monthly writes. Missing, empty, malformed, or ineligible staging data fails closed. The updater does not delete staging rows or mark them processed.
 
-## Safety checks before any later integration
+## Gmail privacy and safety
 
-- Confirm the four sample formats parse correctly and unsupported templates are ignored.
-- Confirm dates before 2026-12-01 are ignored even if received after that date.
-- Confirm 2026-12-01 is included.
-- Confirm repeated manual runs do not append duplicate Gmail message IDs.
-- Confirm UPI reference IDs remain only in the staging metadata column and VPA is absent.
-- Compare staged December records against existing HDFC SMS rows using the separate conservative dedup helper before any monthly-sheet write.
-- Do not enable a trigger or connect the staging tab to the production updater until a separate reviewed change is approved.
+- Gmail is read-only: no read/unread changes, labels, archive, delete, or send.
+- VPA and raw email bodies are not written to staging.
+- Gmail message IDs and reference IDs remain in staging/internal metadata, not normal monthly rows or reports.
+- The staging tab is in the existing workbook; anyone with workbook access may see it. Hiding it is not a security boundary.
+- No time-driven Apps Script trigger, Gmail push/Pub/Sub trigger, or independent hourly digest is created. The existing transaction workflow is dispatched by Termux or manually from GitHub Actions.
+- Unsupported HDFC transaction formats are ignored until real samples and tests are added.
