@@ -55,3 +55,12 @@ The existing Termux schedule continues to dispatch the normal GitHub Actions wor
 Configure both repository Actions secrets before running the updated workflow. In the separate Gmail-ingestion Apps Script project, configure Script Property `HDFC_STAGING_WEB_APP_TOKEN` with the same random secret, deploy the Web App to execute as the account that has Gmail and spreadsheet access, and allow Web App requests to reach the endpoint. Do not put the token in source code, workflow YAML, logs, or the staging sheet.
 
 The Apps Script endpoint code is supplied separately for manual installation and deployment. Until both the Web App and GitHub secrets are configured, do not merge or run this integration against the live workbook.
+
+
+### Apps Script patch
+
+The companion patch is in `apps-script/HDFC_EMAIL_STAGING_WEB_APP_PATCH.gs`. Apply it to the existing Gmail-ingestion Apps Script project by replacing only `stageHdfcEmails()` and adding the endpoint/helper functions. All existing MIME extraction, parsing, date cutoff, and staging schema helpers remain unchanged.
+
+The staging function uses a script lock to serialize manual and Web App executions, returns aggregate counts, and releases the lock in a `finally` block. The Web App validates the JSON action and shared token, and returns only aggregate counts or a fixed error code. It does not expose exception details.
+
+Before deployment, add Script Property `HDFC_STAGING_WEB_APP_TOKEN`. Deploy as a Web App executing as the script owner. The GitHub Actions URL and token secrets must match the deployment and Script Property. The Web App deployment and first live workflow test are manual steps; this PR does not perform them.
