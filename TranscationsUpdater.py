@@ -14,8 +14,7 @@ from oauth2client.service_account import ServiceAccountCredentials
 
 from hdfc_email_integration import (
     load_hdfc_staging_records,
-    replace_hdfc_sms_rows_with_email,
-    email_covers_sms_item,
+    replace_hdfc_rows_with_email,
 )
 
 from hdfc_staging_client import stage_hdfc_emails_before_update
@@ -1160,19 +1159,16 @@ def run_transaction_update():
 
                 bank = None
 
-                if is_transaction_sms(body):
-
-                    if (
-                        "hdfc" in sender
-                        or "hdfcbk" in sender
-                    ):
-                        bank = "HDFC"
-
-                    elif (
+                # HDFC is email-only from 1 December 2026.
+                # Keep XML/SMS ingestion exclusively for BOB.
+                if (
+                    is_transaction_sms(body)
+                    and (
                         "bob" in sender
                         or "baroda" in sender
-                    ):
-                        bank = "BOB"
+                    )
+                ):
+                    bank = "BOB"
 
                 if not bank:
                     continue
@@ -1420,41 +1416,30 @@ def run_transaction_update():
                         bank_tag
                     ])
 
-            # STEP 1B: Replace uniquely matched HDFC SMS rows with staged email
-            # rows from 1 December 2026 onwards. Existing tags are retained.
+            # STEP 1B: HDFC is email-only from 1 December 2026.
+            # Remove every post-cutoff HDFC row (including legacy SMS rows),
+            # then rebuild that month's HDFC entries from staged Gmail records.
             sheet_year, sheet_month = parse_sheet_date(sheet_name)
             month_email_records = [
                 record for record in hdfc_email_records
                 if record["date"].startswith(f"{sheet_year:04d}-{sheet_month:02d}-")
             ]
-            if month_email_records:
-                merged_list, replacement_counts = replace_hdfc_sms_rows_with_email(
-                    merged_list,
-                    month_email_records,
-                    sheet_year,
-                    sheet_month,
-                    map_contact_name,
-                )
+            merged_list, email_counts = replace_hdfc_rows_with_email(
+                merged_list,
+                month_email_records,
+                sheet_year,
+                sheet_month,
+                map_contact_name,
+            )
+            if month_email_records or email_counts["removed_sms_rows"]:
                 print(
-                    f"HDFC email replacement for {sheet_name}: "
-                    f"{replacement_counts['replaced']} replaced, "
-                    f"{replacement_counts['added']} added."
+                    f"HDFC email-only update for {sheet_name}: "
+                    f"{email_counts['removed_sms_rows']} legacy HDFC row(s) removed; "
+                    f"{email_counts['email_rows']} email row(s) written."
                 )
 
-            # STEP 2: Merge fresh XML transactions. Suppress a post-cutoff
-            # HDFC SMS only when exactly one staged email covers that item.
+            # STEP 2: Merge BOB SMS transactions only.
             for item in xml_list:
-                if (
-                    item["bank"] == "HDFC"
-                    and item["dt_obj"].date() >= datetime(2026, 12, 1).date()
-                    and email_covers_sms_item(
-                        item,
-                        hdfc_email_records,
-                        map_contact_name,
-                    )
-                ):
-                    continue
-
                 xml_date = item["date"]
                 xml_time = item["time"]
                 xml_amount = item["amt"]
