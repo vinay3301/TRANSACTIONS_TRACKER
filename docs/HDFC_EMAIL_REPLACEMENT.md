@@ -37,3 +37,21 @@ Only the existing updater's normal monthly worksheet write path is used. The exi
 ## Operational caution
 
 This PR does not enable an automatic Gmail ingestion trigger or perform a live cutover. Keep the existing workflow unchanged until the PR's checks and review are complete and the user explicitly authorizes deployment. The staging tab is in the same workbook; hiding it is not a security boundary.
+
+
+## Automatic Gmail staging from the existing updater
+
+The existing Termux schedule continues to dispatch the normal GitHub Actions workflow. At the start of `TranscationsUpdater.py`, before it opens or changes transaction worksheets, the updater calls the dedicated HDFC Gmail-staging Apps Script Web App.
+
+- GitHub Actions supplies `HDFC_STAGING_WEB_APP_URL` and `HDFC_STAGING_WEB_APP_TOKEN` from repository Actions secrets.
+- The Apps Script endpoint authenticates the request, acquires a script lock, runs the existing read-only Gmail staging routine, and returns aggregate counts only.
+- The updater proceeds to read `HDFC_EMAIL_STAGING` only after it receives a valid successful JSON response.
+- Missing secrets, HTTP errors, invalid JSON, or an `ok: false` response stop the updater before monthly transaction-sheet writes. The existing always-run workflow notification step still reports the failure.
+- The Gmail staging routine remains idempotent by Gmail message ID. The updater's existing replacement and repeat-run logic is unchanged.
+- No Apps Script timer, Gmail push/Pub/Sub, additional Termux job, or separate GitHub schedule is introduced.
+
+### Deployment requirements
+
+Configure both repository Actions secrets before running the updated workflow. In the separate Gmail-ingestion Apps Script project, configure Script Property `HDFC_STAGING_WEB_APP_TOKEN` with the same random secret, deploy the Web App to execute as the account that has Gmail and spreadsheet access, and allow Web App requests to reach the endpoint. Do not put the token in source code, workflow YAML, logs, or the staging sheet.
+
+The Apps Script endpoint code is supplied separately for manual installation and deployment. Until both the Web App and GitHub secrets are configured, do not merge or run this integration against the live workbook.
