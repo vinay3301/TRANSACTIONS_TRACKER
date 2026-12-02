@@ -114,6 +114,17 @@ class HdfcEmailIntegrationTests(unittest.TestCase):
         self.assertNotIn("synthetic-message-0", str(rows))
         self.assertNotIn("synthetic-ref-0", str(rows))
 
+
+    def test_unmatched_email_without_time_fails_closed(self):
+        staging_row = self.staging[1].copy()
+        staging_row[0] = "synthetic-no-time"
+        staging_row[6] = ""
+        records = load_hdfc_staging_records([HEADERS, staging_row])
+        with self.assertRaisesRegex(ValueError, "no usable transaction time"):
+            replace_hdfc_sms_rows_with_email(
+                [], records, 2026, 12, self.map_purpose
+            )
+
     def test_old_dates_are_ignored_and_bob_is_ignored(self):
         old = self.staging[1].copy()
         old[0], old[5] = "old-message", "2026-11-30"

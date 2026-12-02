@@ -7,7 +7,7 @@
 - BOB continues to be ingested from SMS without changes.
 - For a staged HDFC email that uniquely matches an existing HDFC SMS row in the same monthly worksheet, the updater replaces that row's transaction details with the email-derived details.
 - Existing category/tag values (column F) are retained on replacement.
-- A staged email with no safe SMS match is added as an HDFC transaction.
+- A staged email with no safe SMS match is added as an HDFC transaction only when it has a usable time, so the monthly row can be safely matched on later runs. If it has no time, the updater fails closed for that worksheet and retains the SMS fallback.
 - A December-or-later HDFC SMS XML item is suppressed only when exactly one staged email safely represents it. If its email has not yet been staged, the SMS is retained as a temporary fallback so an incomplete staging run cannot silently lose a transaction.
 
 ## Safety and matching
