@@ -15,6 +15,7 @@ from oauth2client.service_account import ServiceAccountCredentials
 from hdfc_email_integration import (
     load_hdfc_staging_records,
     replace_hdfc_sms_rows_with_email,
+    email_covers_sms_item,
 )
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -1435,6 +1436,11 @@ def run_transaction_update():
                 if (
                     item["bank"] == "HDFC"
                     and item["dt_obj"].date() >= datetime(2026, 12, 1).date()
+                    and email_covers_sms_item(
+                        item,
+                        hdfc_email_records,
+                        map_contact_name,
+                    )
                 ):
                     continue
 
