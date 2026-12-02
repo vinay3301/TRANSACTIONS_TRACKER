@@ -118,7 +118,11 @@ def replace_hdfc_sms_rows_with_email(
             })
             source_indices.append(index)
 
-        candidate_positions = find_sms_duplicate_candidates(email_record, sms_candidates)
+        match_record = dict(email_record)
+        # Existing SMS purpose may already be mapped to a category/contact label.
+        # Apply the same contact map before comparing descriptions.
+        match_record[\"description\"] = map_purpose(email_record[\"description\"])
+        candidate_positions = find_sms_duplicate_candidates(match_record, sms_candidates)
         if len(candidate_positions) > 1:
             counts["ambiguous"] += 1
             raise ValueError(
