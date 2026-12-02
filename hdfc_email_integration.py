@@ -90,12 +90,13 @@ def replace_hdfc_sms_rows_with_email(
         if record["date"][:7] == f"{sheet_year:04d}-{sheet_month:02d}"
     ]
     used_indices = set()
+    original_row_count = len(result)
     counts = {"replaced": 0, "added": 0, "ambiguous": 0}
 
     for email_record in month_records:
         sms_candidates = []
         source_indices = []
-        for index, row in enumerate(result):
+        for index, row in enumerate(result[:original_row_count]):
             if index in used_indices or len(row) < 7:
                 continue
             if str(row[6]).strip().upper() != "HDFC":
