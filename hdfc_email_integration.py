@@ -16,8 +16,10 @@ EXPECTED_HEADERS = (
 
 def load_hdfc_staging_records(values: list[list[str]]) -> list[dict]:
     """Validate staging schema and return supported HDFC records only."""
-    if not values:
-        raise ValueError("HDFC_EMAIL_STAGING is empty; refusing to rebuild monthly HDFC rows.")
+    if not values or len(values) < 2:
+        raise ValueError(
+            "HDFC_EMAIL_STAGING has no transaction rows; refusing to rebuild monthly HDFC rows."
+        )
     headers = [str(value).strip() for value in values[0]]
     if tuple(headers[:len(EXPECTED_HEADERS)]) != EXPECTED_HEADERS:
         raise ValueError("HDFC_EMAIL_STAGING header does not match the expected schema.")
@@ -70,6 +72,11 @@ def load_hdfc_staging_records(values: list[list[str]]) -> list[dict]:
             "location": str(row[10]).strip(),
             "_reference_id": str(row[12]).strip(),
         })
+    if not records:
+        raise ValueError(
+            "HDFC_EMAIL_STAGING contains no eligible post-cutoff HDFC email records; "
+            "refusing to rebuild monthly HDFC rows."
+        )
     return records
 
 
