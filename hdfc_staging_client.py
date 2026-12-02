@@ -1,7 +1,6 @@
 """Authenticated client for invoking the HDFC Gmail staging Apps Script Web App."""
 from __future__ import annotations
 
-import json
 import os
 
 import requests
@@ -41,12 +40,19 @@ def stage_hdfc_emails_before_update() -> dict:
         ) from None
 
     if not isinstance(result, dict) or result.get("ok") is not True:
-        error_code = (
+        raw_error = (
             str(result.get("error", "staging_rejected"))
             if isinstance(result, dict)
             else "invalid_response"
         )
-        # Apps Script must return a short non-sensitive error code only.
+        # Only allow a fixed set of non-sensitive server error codes into logs.
+        allowed_errors = {
+            "endpoint_not_configured",
+            "invalid_request",
+            "unauthorized",
+            "staging_failed",
+        }
+        error_code = raw_error if raw_error in allowed_errors else "staging_rejected"
         raise RuntimeError(
             "HDFC Gmail staging was not confirmed successful "
             f"({error_code}). Monthly transaction updates were not started."
