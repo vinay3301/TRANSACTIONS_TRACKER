@@ -33,8 +33,9 @@ Run it manually only. No automatic ingestion or production cutover is enabled by
 5. Under **Project Settings → Script Properties**, add:
    - Property: `HDFC_STAGING_SPREADSHEET_ID`
    - Value: `1Gm3vbcktFlKPmHlNRePIVkvREQUJeXLaznjuX4c7iz8`
-6. Save. Select and run `stageHdfcEmails` manually. Approve the requested Gmail read-only and spreadsheet permissions.
-7. Inspect `HDFC_EMAIL_STAGING` in the existing workbook. The first run creates the tab and header row. Later runs append only new Gmail message IDs.
+6. Save. First run `testHdfcEmailParser` manually. This parser-only smoke test does not access Gmail or Sheets; it checks all four templates, the cutoff, unsupported messages, and VPA exclusion.
+7. Then run `stageHdfcEmails` manually. Approve the requested Gmail read-only and spreadsheet permissions.
+8. Inspect `HDFC_EMAIL_STAGING` in the existing workbook. The first run creates the tab and header row. Later runs append only new Gmail message IDs.
 
 ## Staging columns
 
