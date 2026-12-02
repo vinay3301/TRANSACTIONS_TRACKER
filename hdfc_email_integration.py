@@ -152,6 +152,11 @@ def replace_hdfc_sms_rows_with_email(
             used_indices.add(source_index)
             counts["replaced"] += 1
         else:
+            if not email_record["time"]:
+                raise ValueError(
+                    "An unmatched HDFC email has no usable transaction time; "
+                    "keeping the SMS fallback instead of adding a non-idempotent row."
+                )
             result.append([
                 f"{int(day):02d}/{int(month):02d}",
                 email_record["time"],
