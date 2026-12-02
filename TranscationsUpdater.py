@@ -1844,7 +1844,15 @@ def run_transaction_update():
 
                 last_date = row[0]
 
-            if output_rows:
+            # Clear legacy rows even when the rebuild intentionally leaves
+            # no transactions in this worksheet (for example, only HDFC SMS
+            # rows existed and the validated email set is empty for this month).
+            should_clear_sheet = (
+                bool(output_rows)
+                or email_counts["removed_existing_hdfc_rows"] > 0
+            )
+
+            if should_clear_sheet:
 
                 max_row = max(
                     len(all_values),
@@ -1862,23 +1870,24 @@ def run_transaction_update():
                     )
                 ])
 
-                worksheet.update(
-                    range_name=(
-                        f"A{start_row}:"
-                        f"F{start_row + len(output_rows) - 1}"
-                    ),
-                    values=output_rows,
-                    value_input_option="USER_ENTERED"
-                )
+                if output_rows:
+                    worksheet.update(
+                        range_name=(
+                            f"A{start_row}:"
+                            f"F{start_row + len(output_rows) - 1}"
+                        ),
+                        values=output_rows,
+                        value_input_option="USER_ENTERED"
+                    )
 
-                worksheet.update(
-                    range_name=(
-                        f"I{start_row}:"
-                        f"I{start_row + len(bank_tag_rows) - 1}"
-                    ),
-                    values=bank_tag_rows,
-                    value_input_option="USER_ENTERED"
-                )
+                    worksheet.update(
+                        range_name=(
+                            f"I{start_row}:"
+                            f"I{start_row + len(bank_tag_rows) - 1}"
+                        ),
+                        values=bank_tag_rows,
+                        value_input_option="USER_ENTERED"
+                    )
 
             # BALANCES: Read only from current month's sheet.
 
