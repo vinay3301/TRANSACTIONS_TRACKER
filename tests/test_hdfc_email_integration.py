@@ -67,7 +67,7 @@ class HdfcEmailIntegrationTests(unittest.TestCase):
     def test_repeated_run_replaces_same_email_rows_without_adding_duplicates(self):
         records = load_hdfc_staging_records(self.staging)
         first, first_counts = replace_hdfc_sms_rows_with_email(
-            self.sms_rows, records, 2026, 12, lambda value: value.upper()
+            self.sms_rows, records, 2026, 12, self.map_purpose
         )
         second, second_counts = replace_hdfc_sms_rows_with_email(
             first, records, 2026, 12, self.map_purpose
