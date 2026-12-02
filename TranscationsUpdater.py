@@ -432,7 +432,19 @@ def extract_counterparty(body: str) -> str:
         if candidate:
             return candidate.upper()
 
-    # VPA fallback for UPI messages without a To/Info field.
+    # HDFC incoming UPI alerts identify the sender as "from VPA <handle>".
+    # Capture only the handle so the destination account and UPI reference
+    # can never be mistaken for the counterparty.
+    match = re.search(
+        r"\bfrom\s+VPA\s*[:=]?\s*([^\s,;()]+)",
+        flattened, re.IGNORECASE
+    )
+    if match:
+        candidate = clean_candidate(match.group(1))
+        if candidate:
+            return candidate.upper()
+
+    # VPA fallback for other UPI messages without a To/Info field.
     match = re.search(
         r"\bVPA\s*[:=]?\s*(.+?)"
         r"(?=\s+(?:Ref\b|Reference\b|UPI\s+RRN\b|On\b)|$)",
@@ -517,6 +529,18 @@ def extract_purpose(body: str, bank: str = None) -> str:
             if atm_location
             else "ATM CASH WITHDRAWAL"
         )
+
+    # HDFC incoming UPI credit alerts use "credited ... from VPA <handle>".
+    # Give this sender field precedence over generic credit/account wording.
+    elif (
+        "credited" in body_low
+        and re.search(r"\bfrom\s+VPA\b", body_clean, re.IGNORECASE)
+    ):
+
+        counterparty = extract_counterparty(body)
+
+        if counterparty:
+            name = counterparty
 
     elif "upi user" in body_low and "credited" in body_low:
 
