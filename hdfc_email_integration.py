@@ -1,6 +1,7 @@
 """Load staged HDFC Gmail records and rebuild post-cutoff HDFC rows from email only."""
 from __future__ import annotations
 
+import math
 import re
 from datetime import date
 from typing import Callable
@@ -46,10 +47,10 @@ def load_hdfc_staging_records(values: list[list[str]]) -> list[dict]:
         if transaction_date < CUTOFF:
             continue
         direction = str(row[3]).strip().upper()
-        if direction not in {"DEBIT", "CREDIT"} or amount <= 0:
+        if direction not in {"DEBIT", "CREDIT"} or not math.isfinite(amount) or amount <= 0:
             raise ValueError(f"Invalid HDFC staging direction or amount at row {row_number}.")
         time_value = str(row[6]).strip()
-        if not time_value or not re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?", time_value):
+        if not time_value or _time_seconds(time_value) is None:
             raise ValueError(
                 f"Missing or invalid HDFC transaction time at row {row_number}; "
                 "refusing to write a non-idempotent email transaction."
