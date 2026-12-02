@@ -12,7 +12,7 @@
 ## Staging and safety
 
 - Staging tab: `HDFC_EMAIL_STAGING` in the existing transaction workbook.
-- The updater reads the staging tab once and validates its header, message IDs, transaction dates, amounts, directions, and optional times before monthly worksheet writes.
+- The updater requires the staging tab to exist and be non-empty, then validates its header, message IDs, transaction dates, amounts, directions, and transaction times before monthly worksheet writes. Missing or invalid times fail closed.
 - Gmail message IDs, reference IDs, VPA values, and raw email content are never copied into monthly transaction columns or reports.
 - The staging tab remains read-only from the updater's perspective; stage statuses are not modified.
 - The Apps Script Web App stages Gmail messages before the updater proceeds. Missing secrets, HTTP errors, invalid JSON, or an unsuccessful response stop the updater before monthly transaction-sheet writes.
