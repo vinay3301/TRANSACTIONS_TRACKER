@@ -164,3 +164,35 @@ def replace_hdfc_sms_rows_with_email(
             counts["added"] += 1
 
     return result, counts
+
+
+def email_covers_sms_item(
+    sms_item: dict,
+    email_records: Iterable[dict],
+    map_purpose: Callable[[str], str],
+) -> bool:
+    """True only when exactly one staged email safely represents this HDFC XML SMS."""
+    transaction_dt = sms_item.get("dt_obj")
+    if transaction_dt is None:
+        return False
+    sms_record = {
+        "bank": sms_item.get("bank", ""),
+        "date": transaction_dt.strftime("%Y-%m-%d"),
+        "time": sms_item.get("time", ""),
+        "amt": sms_item.get("amt"),
+        "purpose": map_purpose(str(sms_item.get("purpose") or "")),
+    }
+    matches = []
+    for email_record in email_records:
+        if email_record.get("date") != sms_record["date"]:
+            continue
+        match_record = dict(email_record)
+        match_record["description"] = map_purpose(email_record["description"])
+        if find_sms_duplicate_candidates(match_record, [sms_record]):
+            matches.append(email_record)
+    if len(matches) > 1:
+        raise ValueError(
+            "Multiple staged HDFC emails could represent one SMS transaction; "
+            "refusing to discard the SMS record."
+        )
+    return len(matches) == 1
