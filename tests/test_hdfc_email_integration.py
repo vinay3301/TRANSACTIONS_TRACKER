@@ -86,8 +86,18 @@ class HdfcEmailOnlyTests(unittest.TestCase):
         self.assertIn(rows[1], rebuilt)
 
     def test_empty_staging_sheet_fails_closed(self):
-        with self.assertRaisesRegex(ValueError, "HDFC_EMAIL_STAGING is empty"):
+        with self.assertRaisesRegex(ValueError, "has no transaction rows"):
             load_hdfc_staging_records([])
+
+    def test_header_only_staging_sheet_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "has no transaction rows"):
+            load_hdfc_staging_records([HEADERS])
+
+    def test_staging_with_no_eligible_post_cutoff_hdfc_email_fails_closed(self):
+        row = self.staging[1].copy()
+        row[5] = "2026-11-30"
+        with self.assertRaisesRegex(ValueError, "no eligible post-cutoff"):
+            load_hdfc_staging_records([HEADERS, row])
 
     def test_missing_transaction_time_fails_closed(self):
         row = self.staging[1].copy()
