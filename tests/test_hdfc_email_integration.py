@@ -1,6 +1,10 @@
 import unittest
 
-from hdfc_email_integration import load_hdfc_staging_records, replace_hdfc_sms_rows_with_email
+from hdfc_email_integration import (
+    load_hdfc_staging_records,
+    replace_hdfc_sms_rows_with_email,
+    email_covers_sms_item,
+)
 
 
 HEADERS = [
@@ -75,6 +79,30 @@ class HdfcEmailIntegrationTests(unittest.TestCase):
         self.assertEqual(first_counts["replaced"], 13)
         self.assertEqual(second_counts["replaced"], 13)
         self.assertEqual(len(second), 13)
+
+
+    def test_staged_email_covers_only_matching_hdfc_sms_xml_items(self):
+        from datetime import datetime
+        records = load_hdfc_staging_records(self.staging)
+        for index, record in enumerate(records):
+            sms_row = self.sms_rows[index]
+            day, month = (int(part) for part in sms_row[0].split("/"))
+            sms_item = {
+                "bank": "HDFC",
+                "dt_obj": datetime(2026, month, day),
+                "time": sms_row[1],
+                "amt": sms_row[3],
+                "purpose": sms_row[4],
+            }
+            self.assertTrue(email_covers_sms_item(sms_item, records, self.map_purpose))
+        unmatched = {
+            "bank": "HDFC",
+            "dt_obj": datetime(2026, 12, 2),
+            "time": "18:00:00",
+            "amt": -999,
+            "purpose": "UNKNOWN",
+        }
+        self.assertFalse(email_covers_sms_item(unmatched, records, self.map_purpose))
 
     def test_unmatched_email_is_added_without_private_metadata(self):
         records = load_hdfc_staging_records(self.staging[:1] + [self.staging[1]])
