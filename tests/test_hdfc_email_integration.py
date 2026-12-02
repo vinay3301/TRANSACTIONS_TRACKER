@@ -105,6 +105,18 @@ class HdfcEmailOnlyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing or invalid HDFC transaction time"):
             load_hdfc_staging_records([HEADERS, row])
 
+    def test_out_of_range_transaction_time_fails_closed(self):
+        row = self.staging[1].copy()
+        row[6] = "25:70:99"
+        with self.assertRaisesRegex(ValueError, "Missing or invalid HDFC transaction time"):
+            load_hdfc_staging_records([HEADERS, row])
+
+    def test_non_finite_amount_fails_closed(self):
+        row = self.staging[1].copy()
+        row[4] = "nan"
+        with self.assertRaisesRegex(ValueError, "Invalid HDFC staging direction or amount"):
+            load_hdfc_staging_records([HEADERS, row])
+
     def test_duplicate_message_ids_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "Duplicate Gmail staging message ID"):
             load_hdfc_staging_records([HEADERS, self.staging[1], self.staging[1]])
