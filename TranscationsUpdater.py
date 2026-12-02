@@ -18,6 +18,8 @@ from hdfc_email_integration import (
     email_covers_sms_item,
 )
 
+from hdfc_staging_client import stage_hdfc_emails_before_update
+
 IST = timezone(timedelta(hours=5, minutes=30))
 
 # ============================================================
@@ -1052,6 +1054,15 @@ def display_balance(value):
 # ============================================================
 
 def run_transaction_update():
+
+    # Stage newly arrived HDFC emails before reading the staging worksheet.
+    # The workflow fails closed if the endpoint is unavailable or rejects the request.
+    staging_result = stage_hdfc_emails_before_update()
+    print(
+        "HDFC Gmail staging completed: "
+        f"{staging_result['newly_staged']} new record(s); "
+        f"{staging_result['already_staged_skipped']} already staged."
+    )
 
     scope = [
         "https://spreadsheets.google.com/feeds",
