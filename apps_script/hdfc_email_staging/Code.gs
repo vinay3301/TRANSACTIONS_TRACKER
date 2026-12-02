@@ -12,7 +12,7 @@
 
 const HDFC_CONFIG = Object.freeze({
   sender: "alerts@hdfcbank.bank.in",
-  query: "from:alerts@hdfcbank.bank.in after:2026/11/30",
+  query: "from:alerts@hdfcbank.bank.in after:2026/11/29",
   spreadsheetProperty: "HDFC_STAGING_SPREADSHEET_ID",
   sheetName: "HDFC_EMAIL_STAGING",
   timezone: "Asia/Kolkata",
@@ -122,6 +122,14 @@ function getOrCreateStagingSheet_(spreadsheet) {
   let sheet = spreadsheet.getSheetByName(HDFC_CONFIG.sheetName);
   if (!sheet) {
     sheet = spreadsheet.insertSheet(HDFC_CONFIG.sheetName);
+    sheet.getRange(1, 1, 1, HDFC_CONFIG.headers.length)
+      .setValues([HDFC_CONFIG.headers]);
+    sheet.setFrozenRows(1);
+    sheet.getRange(1, 1, 1, HDFC_CONFIG.headers.length).setFontWeight("bold");
+    return sheet;
+  }
+
+  if (sheet.getLastRow() === 0) {
     sheet.getRange(1, 1, 1, HDFC_CONFIG.headers.length)
       .setValues([HDFC_CONFIG.headers]);
     sheet.setFrozenRows(1);
