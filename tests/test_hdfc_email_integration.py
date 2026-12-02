@@ -6,7 +6,7 @@ from hdfc_email_integration import load_hdfc_staging_records, replace_hdfc_sms_r
 HEADERS = [
     "gmail_message_id", "bank", "transaction_type", "direction", "amount",
     "transaction_date", "transaction_time", "description", "account_last4",
-    "card_last4", "location", "_reference_id", "stage_status", "staged_at_ist",
+    "card_last4", "location", "received_at_ist", "_reference_id", "stage_status", "staged_at_ist",
 ]
 
 
@@ -70,7 +70,7 @@ class HdfcEmailIntegrationTests(unittest.TestCase):
             self.sms_rows, records, 2026, 12, lambda value: value.upper()
         )
         second, second_counts = replace_hdfc_sms_rows_with_email(
-            first, records, 2026, 12, lambda value: value.upper()
+            first, records, 2026, 12, self.map_purpose
         )
         self.assertEqual(first_counts["replaced"], 13)
         self.assertEqual(second_counts["replaced"], 13)
