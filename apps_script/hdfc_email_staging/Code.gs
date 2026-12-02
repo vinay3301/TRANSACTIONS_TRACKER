@@ -300,6 +300,65 @@ function parseHdfcDate_(value) {
   return null;
 }
 
+/**
+ * Safe parser-only smoke test. Does not access Gmail or Sheets.
+ * Run manually in Apps Script after saving the project.
+ */
+function testHdfcEmailParser() {
+  const received = new Date("2026-12-02T09:10:11Z");
+  const samples = [
+    {
+      name: "UPI debit",
+      body: "Rs.5.00 is debited from your account ending 4299 towards VPA ******4026@ybl (Sri Ravi FANCY store) on 02-12-26. UPI transaction reference no.: 250596163366.",
+      expected: { transaction_type: "UPI", direction: "DEBIT", date: "2026-12-02", description: "SRI RAVI FANCY STORE", account_last4: "4299", time: "14:40:11" }
+    },
+    {
+      name: "UPI credit",
+      body: "Rs.2100.00 has been successfully credited to your HDFC Bank account ending in 4299. Transaction Details: Date: 01-12-26 Sender: GANJI DIVYA CHANDRIKA (VPA: ********rika@ybl) UPI Reference No.: 616189805913",
+      expected: { transaction_type: "UPI", direction: "CREDIT", date: "2026-12-01", description: "GANJI DIVYA CHANDRIKA", account_last4: "4299" }
+    },
+    {
+      name: "Debit card",
+      body: "Rs.360.00 is debited from your HDFC Bank Debit Card ending 3245 at KALYANI FILLING STATIO on 24 Dec, 2026 at 22:57:35.",
+      expected: { transaction_type: "CARD", direction: "DEBIT", date: "2026-12-24", description: "KALYANI FILLING STATIO", card_last4: "3245", time: "22:57:35" }
+    },
+    {
+      name: "ATM withdrawal",
+      body: "Thank you for using your HDFC Bank Debit Card ending 7934 for ATM withdrawal for Rs 10000.00 in GUNTUR at MANGALAGIRI 2 on 15-05-2027 15:19:58.",
+      expected: { transaction_type: "ATM_WITHDRAWAL", direction: "DEBIT", date: "2027-05-15", description: "ATM CASH WITHDRAWAL - MANGALAGIRI 2", card_last4: "7934", location: "GUNTUR", time: "15:19:58" }
+    }
+  ];
+
+  samples.forEach(sample => {
+    const actual = parseHdfcAlert_("smoke-test", sample.body, received);
+    if (!actual) throw new Error("Parser failed sample: " + sample.name);
+    Object.keys(sample.expected).forEach(key => {
+      if (actual[key] !== sample.expected[key]) {
+        throw new Error("Parser mismatch in " + sample.name + " field " + key);
+      }
+    });
+    if (JSON.stringify(actual).toLowerCase().includes("vpa")) {
+      throw new Error("VPA leaked into parsed record: " + sample.name);
+    }
+  });
+
+  const preCutoff = parseHdfcAlert_(
+    "old-test",
+    "Rs.12.00 is debited from your account ending 4299 towards VPA ******9530@ybl (OLD MERCHANT) on 30-11-26.",
+    received
+  );
+  if (preCutoff !== null) throw new Error("Pre-cutoff transaction was not rejected.");
+
+  const unsupported = parseHdfcAlert_(
+    "unsupported-test",
+    "Your account update: Rs.2100.00 successfully credited. No transaction details.",
+    received
+  );
+  if (unsupported !== null) throw new Error("Unsupported message was not ignored.");
+
+  console.log("HDFC parser smoke test passed: 4 supported templates, cutoff, unsupported message, and VPA exclusion.");
+}
+
 function validIsoDate_(year, month, day) {
   const date = new Date(Date.UTC(year, month - 1, day));
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 ||
