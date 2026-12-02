@@ -93,6 +93,10 @@ class HdfcEmailOnlyTests(unittest.TestCase):
         self.assertIn(rows[0], rebuilt)
         self.assertIn(rows[1], rebuilt)
 
+    def test_empty_staging_sheet_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "HDFC_EMAIL_STAGING is empty"):
+            load_hdfc_staging_records([])
+
     def test_duplicate_message_ids_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "Duplicate Gmail staging message ID"):
             load_hdfc_staging_records([HEADERS, self.staging[1], self.staging[1]])
