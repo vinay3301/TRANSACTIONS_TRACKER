@@ -8,7 +8,7 @@
 - For a staged HDFC email that uniquely matches an existing HDFC SMS row in the same monthly worksheet, the updater replaces that row's transaction details with the email-derived details.
 - Existing category/tag values (column F) are retained on replacement.
 - A staged email with no safe SMS match is added as an HDFC transaction.
-- HDFC SMS messages dated on/after the cutoff are not newly imported from the XML backup.
+- A December-or-later HDFC SMS XML item is suppressed only when exactly one staged email safely represents it. If its email has not yet been staged, the SMS is retained as a temporary fallback so an incomplete staging run cannot silently lose a transaction.
 
 ## Safety and matching
 
