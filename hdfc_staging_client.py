@@ -1,0 +1,66 @@
+"""Authenticated client for invoking the HDFC Gmail staging Apps Script Web App."""
+from __future__ import annotations
+
+import json
+import os
+
+import requests
+
+
+def stage_hdfc_emails_before_update() -> dict:
+    """Request Gmail staging and fail closed unless Apps Script confirms success."""
+    endpoint = os.environ.get("HDFC_STAGING_WEB_APP_URL", "").strip()
+    token = os.environ.get("HDFC_STAGING_WEB_APP_TOKEN", "").strip()
+
+    if not endpoint or not token:
+        raise RuntimeError(
+            "HDFC automatic staging is not configured. Set the "
+            "HDFC_STAGING_WEB_APP_URL and HDFC_STAGING_WEB_APP_TOKEN "
+            "GitHub Actions secrets before running the transaction updater."
+        )
+
+    try:
+        response = requests.post(
+            endpoint,
+            json={"action": "stage_hdfc_emails", "token": token},
+            headers={"Content-Type": "application/json"},
+            timeout=(10, 120),
+        )
+        response.raise_for_status()
+        result = response.json()
+    except requests.RequestException as exc:
+        # Do not include request headers or the secret in error output.
+        raise RuntimeError(
+            f"HDFC Gmail staging request failed ({type(exc).__name__}). "
+            "Monthly transaction updates were not started."
+        ) from None
+    except ValueError:
+        raise RuntimeError(
+            "HDFC Gmail staging returned an invalid response. "
+            "Monthly transaction updates were not started."
+        ) from None
+
+    if not isinstance(result, dict) or result.get("ok") is not True:
+        error_code = (
+            str(result.get("error", "staging_rejected"))
+            if isinstance(result, dict)
+            else "invalid_response"
+        )
+        # Apps Script must return a short non-sensitive error code only.
+        raise RuntimeError(
+            "HDFC Gmail staging was not confirmed successful "
+            f"({error_code}). Monthly transaction updates were not started."
+        )
+
+    counts = {}
+    for key in ("scanned", "newly_staged", "unsupported_or_pre_cutoff",
+                "already_staged_skipped"):
+        value = result.get(key, 0)
+        if not isinstance(value, int) or value < 0:
+            raise RuntimeError(
+                "HDFC Gmail staging returned invalid aggregate counts. "
+                "Monthly transaction updates were not started."
+            )
+        counts[key] = value
+
+    return counts
