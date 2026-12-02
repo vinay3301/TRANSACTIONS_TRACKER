@@ -6,18 +6,20 @@
 - The updater does not classify, parse, merge, or append HDFC SMS/XML records.
 - Existing HDFC rows dated before 1 December 2026 remain untouched as historical records.
 - BOB continues to be ingested from SMS/XML exactly as before.
-- Each monthly run removes all existing post-cutoff HDFC rows and rebuilds them from the validated `HDFC_EMAIL_STAGING` records for that month. This removes legacy HDFC SMS duplicates and makes repeated runs idempotent.
-- Existing HDFC category/tag values are retained only when exactly one prior row matches by date, signed amount, and transaction time within 30 seconds. Ambiguous legacy rows are removed without arbitrarily transferring a tag.
+- Each eligible monthly run removes all existing post-cutoff HDFC rows and rebuilds that month's HDFC rows from validated staging records. The transaction area is cleared even when removing legacy HDFC rows leaves no rows to write.
+- Existing HDFC category/tag values are retained only when a prior row has the same date and signed amount and a uniquely closest transaction time within 30 seconds. Equally close candidates do not transfer a tag.
 
 ## Staging and safety
 
 - Staging tab: `HDFC_EMAIL_STAGING` in the existing transaction workbook.
-- The updater requires the staging tab to exist and be non-empty, then validates its header, message IDs, transaction dates, amounts, directions, and transaction times before monthly worksheet writes. Missing or invalid times fail closed.
-- Gmail message IDs, reference IDs, VPA values, and raw email content are never copied into monthly transaction columns or reports.
-- The staging tab remains read-only from the updater's perspective; stage statuses are not modified.
-- The Apps Script Web App stages Gmail messages before the updater proceeds. Missing secrets, HTTP errors, invalid JSON, or an unsuccessful response stop the updater before monthly transaction-sheet writes.
+- The updater requires the tab to exist and contain eligible post-cutoff HDFC email records. It validates the expected 15-column header, unique Gmail message IDs, transaction dates, amounts, directions, and valid transaction times before monthly worksheet writes.
+- A missing tab, empty/header-only staging tab, no eligible post-cutoff records, duplicate message IDs, or invalid/missing transaction times causes a fail-closed error before monthly transaction writes.
+- Gmail message IDs and reference IDs remain in staging/internal metadata; VPA values and raw email bodies are not copied into monthly transaction columns or reports.
+- The staging tab is read-only from the updater's perspective; stage statuses are not modified.
+- The Apps Script Web App stages Gmail messages before the updater proceeds. Missing secrets, HTTP errors, invalid JSON, or an unsuccessful response stop the updater before monthly writes.
+- The Apps Script staging function uses a script lock and returns aggregate counts only.
 - No additional Apps Script timer, Gmail push/Pub/Sub, Termux schedule, or GitHub schedule is introduced.
 
 ## Tests
 
-Tests cover email-only rebuilding, removal of duplicate legacy HDFC SMS rows, preservation of pre-cutoff HDFC history, BOB SMS isolation, idempotent repeat runs, optional missing email times, invalid staging schemas, and duplicate Gmail message IDs.
+Tests cover email-only rebuilding, duplicate legacy HDFC SMS removal, clearing when a rebuild has no remaining rows, pre-cutoff HDFC preservation, BOB SMS isolation, idempotent repeat runs, staging schema validation, missing/empty/ineligible staging, invalid transaction times, and duplicate Gmail message IDs.
