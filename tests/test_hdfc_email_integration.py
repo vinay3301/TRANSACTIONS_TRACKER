@@ -97,6 +97,12 @@ class HdfcEmailOnlyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "HDFC_EMAIL_STAGING is empty"):
             load_hdfc_staging_records([])
 
+    def test_missing_transaction_time_fails_closed(self):
+        row = self.staging[1].copy()
+        row[6] = ""
+        with self.assertRaisesRegex(ValueError, "Missing or invalid HDFC transaction time"):
+            load_hdfc_staging_records([HEADERS, row])
+
     def test_duplicate_message_ids_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "Duplicate Gmail staging message ID"):
             load_hdfc_staging_records([HEADERS, self.staging[1], self.staging[1]])
