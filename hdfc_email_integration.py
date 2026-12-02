@@ -17,7 +17,7 @@ EXPECTED_HEADERS = (
 def load_hdfc_staging_records(values: list[list[str]]) -> list[dict]:
     """Validate staging schema and return supported HDFC records only."""
     if not values:
-        return []
+        raise ValueError("HDFC_EMAIL_STAGING is empty; refusing to rebuild monthly HDFC rows.")
     headers = [str(value).strip() for value in values[0]]
     if tuple(headers[:len(EXPECTED_HEADERS)]) != EXPECTED_HEADERS:
         raise ValueError("HDFC_EMAIL_STAGING header does not match the expected schema.")
@@ -100,8 +100,9 @@ def replace_hdfc_rows_with_email(
     """Remove all post-cutoff HDFC rows and rebuild them exclusively from staged email.
 
     Old rows are consulted only to retain a tag when exactly one prior row has the
-    same date, signed amount, and transaction time within 30 seconds. Their SMS
-    descriptions are never used to decide whether a transaction is retained.
+    same date and signed amount, choosing the uniquely closest transaction time
+    within 30 seconds. Ties do not donate a tag. SMS descriptions are never used
+    to decide whether a transaction is retained.
     """
     result = []
     old_hdfc_rows = []
@@ -150,13 +151,16 @@ def replace_hdfc_rows_with_email(
                 difference = abs(old_seconds - email_seconds)
                 difference = min(difference, 86400 - difference)
                 if difference <= 30:
-                    candidates.append(index)
+                    candidates.append((difference, index))
 
         tag = ""
-        if len(candidates) == 1:
-            matched_index = candidates[0]
-            used_old_rows.add(matched_index)
-            tag = str(old_hdfc_rows[matched_index][5]).strip() if len(old_hdfc_rows[matched_index]) > 5 else ""
+        if candidates:
+            best_difference = min(item[0] for item in candidates)
+            best_matches = [index for difference, index in candidates if difference == best_difference]
+            if len(best_matches) == 1:
+                matched_index = best_matches[0]
+                used_old_rows.add(matched_index)
+                tag = str(old_hdfc_rows[matched_index][5]).strip() if len(old_hdfc_rows[matched_index]) > 5 else ""
 
         day_text = transaction_date.strftime("%d/%m")
         result.append([
