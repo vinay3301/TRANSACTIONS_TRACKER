@@ -11,6 +11,12 @@ HEADERS = [
 
 
 class HdfcEmailIntegrationTests(unittest.TestCase):
+    @staticmethod
+    def map_purpose(value):
+        if value == "NAGA BHADRAVATHI MUNAGALA":
+            return "HOUSEHOLD EXPENSES STORE"
+        return value.upper()
+
     def setUp(self):
         self.staging = [HEADERS]
         self.sms_rows = []
@@ -35,7 +41,7 @@ class HdfcEmailIntegrationTests(unittest.TestCase):
             self.staging.append([
                 f"synthetic-message-{index}", "HDFC", "UPI", direction, str(amount),
                 "2026-12-01" if index < 10 else "2026-12-02", email_time,
-                description, "4299", "", "", f"synthetic-ref-{index}", "PENDING", ""
+                description, "4299", "", "", "", f"synthetic-ref-{index}", "PENDING", ""
             ])
             self.sms_rows.append([
                 "01/12" if index < 10 else "02/12", sms_time, "ONLINE",
@@ -46,7 +52,7 @@ class HdfcEmailIntegrationTests(unittest.TestCase):
     def test_all_13_december_sms_rows_are_replaced_by_email_rows(self):
         records = load_hdfc_staging_records(self.staging)
         replaced, counts = replace_hdfc_sms_rows_with_email(
-            self.sms_rows, records, 2026, 12, lambda value: value.upper()
+            self.sms_rows, records, 2026, 12, self.map_purpose
         )
         self.assertEqual(counts, {"replaced": 13, "added": 0, "ambiguous": 0})
         self.assertEqual(len(replaced), 13)
