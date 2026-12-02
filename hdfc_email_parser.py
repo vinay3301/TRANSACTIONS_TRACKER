@@ -66,7 +66,12 @@ def _record(
     card_last4: Optional[str] = None,
     time: Optional[str] = None,
     location: Optional[str] = None,
-) -> dict:
+) -> Optional[dict]:
+    # The email backfill is intentionally limited to transaction dates from
+    # 1 December 2026 onward (inclusive), regardless of when the email arrived.
+    if date < "2026-12-01":
+        return None
+
     return {
         "gmail_message_id": message_id,
         "bank": "HDFC",
