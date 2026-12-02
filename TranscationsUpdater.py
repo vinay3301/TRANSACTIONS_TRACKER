@@ -405,11 +405,11 @@ def extract_counterparty(body: str) -> str:
     # otherwise mistake "to HDFC Bank A/c ..." for the counterparty.
     flattened = " ".join(str(body).split())
     sender_vpa = re.search(
-        r"\\bfrom\\s+VPA\\s*[:=]?\\s*([^\\s,;()]+)",
+        r"\bfrom\s+VPA\s*[:=]?\s*([^\s,;()]+)",
         flattened, re.IGNORECASE
     )
     if sender_vpa:
-        return sender_vpa.group(1).strip(" \\t\\r\\n.,:;|").upper()
+        return sender_vpa.group(1).strip(" \t\r\n.,:;|").upper()
 
     def clean_candidate(value: str) -> str:
         value = value.strip(" \t\r\n.,:;|")
