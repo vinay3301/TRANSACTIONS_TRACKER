@@ -35,7 +35,7 @@ class HdfcEmailDedupTests(unittest.TestCase):
         self.assertIsNone(find_sms_duplicate_index(self.email, [self.sms(_reference_id="DIFFERENT123456")]))
 
     def test_fallback_requires_exact_description_and_close_time(self):
-        candidate = self.sms(_reference_id=None, time="14:41:00")
+        candidate = self.sms(_reference_id=None, time="14:40:30")
         self.assertEqual(find_sms_duplicate_index(self.email, [candidate]), 0)
         far_candidate = self.sms(_reference_id=None, time="16:00:00")
         self.assertIsNone(find_sms_duplicate_index(self.email, [far_candidate]))

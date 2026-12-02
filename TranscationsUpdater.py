@@ -12,6 +12,12 @@ import traceback
 from datetime import datetime, timedelta, timezone
 from oauth2client.service_account import ServiceAccountCredentials
 
+from hdfc_email_integration import (
+    load_hdfc_staging_records,
+    replace_hdfc_sms_rows_with_email,
+    email_covers_sms_item,
+)
+
 IST = timezone(timedelta(hours=5, minutes=30))
 
 # ============================================================
@@ -1258,6 +1264,18 @@ def run_transaction_update():
         for worksheet in workbook.worksheets()
     ]
 
+    # Read the staging tab once. A missing tab is treated as no staged email
+    # records; a malformed/unreadable existing tab fails closed before writes.
+    hdfc_email_records = []
+    if "HDFC_EMAIL_STAGING" in all_worksheets:
+        staging_values = workbook.worksheet("HDFC_EMAIL_STAGING").get_all_values()
+        hdfc_email_records = load_hdfc_staging_records(staging_values)
+
+    print(
+        "HDFC email staging loaded: "
+        f"{len(hdfc_email_records)} eligible records."
+    )
+
     target_sheet_names = {
         name
         for name in (
@@ -1391,9 +1409,40 @@ def run_transaction_update():
                         bank_tag
                     ])
 
-            # STEP 2: Merge fresh XML transactions.
+            # STEP 1B: Replace uniquely matched HDFC SMS rows with staged email
+            # rows from 1 December 2026 onwards. Existing tags are retained.
+            sheet_year, sheet_month = parse_sheet_date(sheet_name)
+            month_email_records = [
+                record for record in hdfc_email_records
+                if record["date"].startswith(f"{sheet_year:04d}-{sheet_month:02d}-")
+            ]
+            if month_email_records:
+                merged_list, replacement_counts = replace_hdfc_sms_rows_with_email(
+                    merged_list,
+                    month_email_records,
+                    sheet_year,
+                    sheet_month,
+                    map_contact_name,
+                )
+                print(
+                    f"HDFC email replacement for {sheet_name}: "
+                    f"{replacement_counts['replaced']} replaced, "
+                    f"{replacement_counts['added']} added."
+                )
 
+            # STEP 2: Merge fresh XML transactions. Suppress a post-cutoff
+            # HDFC SMS only when exactly one staged email covers that item.
             for item in xml_list:
+                if (
+                    item["bank"] == "HDFC"
+                    and item["dt_obj"].date() >= datetime(2026, 12, 1).date()
+                    and email_covers_sms_item(
+                        item,
+                        hdfc_email_records,
+                        map_contact_name,
+                    )
+                ):
+                    continue
 
                 xml_date = item["date"]
                 xml_time = item["time"]
