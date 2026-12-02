@@ -31,6 +31,17 @@ class ContactMappingRegressionTests(unittest.TestCase):
         self.assertEqual(extract_counterparty("Sent Rs.20 To|Info: LOCAL SHOP On 27/11/26 Ref 123"), "LOCAL SHOP")
         self.assertEqual(extract_counterparty("Sent Rs.20 Info: MEDICAL STORE Ref 123"), "MEDICAL STORE")
 
+    def test_hdfc_incoming_upi_credit_uses_sender_vpa_not_destination_account(self):
+        body = "Credit Alert! Rs.2100.00 credited to HDFC Bank A/c XX4299 on 01-12-26 from VPA *rika@ybl (UPI 616189805913)"
+        self.assertEqual(extract_counterparty(body), "*RIKA@YBL")
+        # Existing alias is intentionally retained and resolves to its saved contact.
+        self.assertEqual(extract_purpose(body, bank="HDFC"), "GANJI DIVYA CHANDRIKA")
+
+    def test_hdfc_incoming_upi_credit_preserves_unknown_sender_vpa(self):
+        body = "Credit Alert! Rs.2100.00 credited to HDFC Bank A/c XX4299 on 01-12-26 from VPA *newperson@ybl (UPI 616189805913)"
+        self.assertEqual(extract_counterparty(body), "*NEWPERSON@YBL")
+        self.assertEqual(extract_purpose(body, bank="HDFC"), "*NEWPERSON@YBL")
+
     def test_vpa_fallback_is_used_for_debit(self):
         body = "UPI payment debited Rs.100 VPA *0866@ybl Ref 123456"
         self.assertEqual(extract_purpose(body, bank="HDFC"), "MOM OR MAA")

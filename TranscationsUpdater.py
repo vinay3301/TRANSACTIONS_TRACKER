@@ -400,6 +400,17 @@ def extract_counterparty(body: str) -> str:
 
     lines = [line.strip() for line in str(body).splitlines() if line.strip()]
 
+    # HDFC incoming UPI alerts say "credited to HDFC Bank A/c ... from VPA".
+    # Check this sender marker before generic "To" parsing, which would
+    # otherwise mistake "to HDFC Bank A/c ..." for the counterparty.
+    flattened = " ".join(str(body).split())
+    sender_vpa = re.search(
+        r"\bfrom\s+VPA\s*[:=]?\s*([^\s,;()]+)",
+        flattened, re.IGNORECASE
+    )
+    if sender_vpa:
+        return sender_vpa.group(1).strip(" \t\r\n.,:;|").upper()
+
     def clean_candidate(value: str) -> str:
         value = value.strip(" \t\r\n.,:;|")
         value = re.split(
@@ -432,7 +443,19 @@ def extract_counterparty(body: str) -> str:
         if candidate:
             return candidate.upper()
 
-    # VPA fallback for UPI messages without a To/Info field.
+    # HDFC incoming UPI alerts identify the sender as "from VPA <handle>".
+    # Capture only the handle so the destination account and UPI reference
+    # can never be mistaken for the counterparty.
+    match = re.search(
+        r"\bfrom\s+VPA\s*[:=]?\s*([^\s,;()]+)",
+        flattened, re.IGNORECASE
+    )
+    if match:
+        candidate = clean_candidate(match.group(1))
+        if candidate:
+            return candidate.upper()
+
+    # VPA fallback for other UPI messages without a To/Info field.
     match = re.search(
         r"\bVPA\s*[:=]?\s*(.+?)"
         r"(?=\s+(?:Ref\b|Reference\b|UPI\s+RRN\b|On\b)|$)",
@@ -517,6 +540,18 @@ def extract_purpose(body: str, bank: str = None) -> str:
             if atm_location
             else "ATM CASH WITHDRAWAL"
         )
+
+    # HDFC incoming UPI credit alerts use "credited ... from VPA <handle>".
+    # Give this sender field precedence over generic credit/account wording.
+    elif (
+        "credited" in body_low
+        and re.search(r"\bfrom\s+VPA\b", body_clean, re.IGNORECASE)
+    ):
+
+        counterparty = extract_counterparty(body)
+
+        if counterparty:
+            name = counterparty
 
     elif "upi user" in body_low and "credited" in body_low:
 
