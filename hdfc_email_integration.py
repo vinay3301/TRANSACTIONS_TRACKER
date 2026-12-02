@@ -133,7 +133,8 @@ def replace_hdfc_sms_rows_with_email(
 
         amount = email_record["amount"]
         signed_amount = -amount if email_record["direction"] == "DEBIT" else amount
-        day, month, _ = email_record["date"].split("-")
+        year_text, month_text, day_text = email_record["date"].split("-")
+        day, month = day_text, month_text
         purpose = map_purpose(email_record["description"])
         if len(candidate_positions) == 1:
             source_index = source_indices[candidate_positions[0]]
