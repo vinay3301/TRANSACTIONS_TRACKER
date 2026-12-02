@@ -47,8 +47,11 @@ def load_hdfc_staging_records(values: list[list[str]]) -> list[dict]:
         if direction not in {"DEBIT", "CREDIT"} or amount <= 0:
             raise ValueError(f"Invalid HDFC staging direction or amount at row {row_number}.")
         time_value = str(row[6]).strip()
-        if time_value and not re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?", time_value):
-            raise ValueError(f"Invalid HDFC staging time at row {row_number}.")
+        if not time_value or not re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?", time_value):
+            raise ValueError(
+                f"Missing or invalid HDFC transaction time at row {row_number}; "
+                "refusing to write a non-idempotent email transaction."
+            )
         description = str(row[7]).strip()
         if not description:
             description = "UPI CREDIT" if direction == "CREDIT" else "HDFC TRANSACTION"
