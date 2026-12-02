@@ -1430,8 +1430,8 @@ def run_transaction_update():
                     f"{replacement_counts['added']} added."
                 )
 
-            # STEP 2: Merge fresh XML transactions. HDFC SMS is no longer an
-            # ingestion source from the inclusive email cutoff onward.
+            # STEP 2: Merge fresh XML transactions. Suppress a post-cutoff
+            # HDFC SMS only when exactly one staged email covers that item.
             for item in xml_list:
                 if (
                     item["bank"] == "HDFC"
