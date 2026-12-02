@@ -142,6 +142,8 @@ jobs:
         env:
           SMS_BACKUP_DIR: ${{ github.workspace }}/sms_backup
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          HDFC_STAGING_WEB_APP_URL: ${{ secrets.HDFC_STAGING_WEB_APP_URL }}
+          HDFC_STAGING_WEB_APP_TOKEN: ${{ secrets.HDFC_STAGING_WEB_APP_TOKEN }}
         run: python TranscationsUpdater.py
       - name: Send transaction email notification
         if: always()
