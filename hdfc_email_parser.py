@@ -19,7 +19,7 @@ from typing import Optional
 
 
 def _amount(text: str) -> Optional[float]:
-    match = re.search(r"\\bRs\\.?\\s*([\\d,]+(?:\\.\\d{1,2})?)", text, re.IGNORECASE)
+    match = re.search(r"\bRs\.?\s*([\d,]+(?:\.\d{1,2})?)", text, re.IGNORECASE)
     if not match:
         return None
     return round(float(match.group(1).replace(",", "")), 2)
@@ -87,15 +87,15 @@ def parse_hdfc_email(message_id: str, body: str) -> Optional[dict]:
     if not message_id or not body:
         return None
 
-    text = " ".join(str(body).replace("\\xa0", " ").split())
+    text = " ".join(str(body).replace("\xa0", " ").split())
     amount = _amount(text)
     if amount is None:
         return None
 
     # UPI debit: merchant/person is the text in parentheses after the masked VPA.
     upi_debit = re.search(
-        r"Rs\\.?\\s*[\\d,]+(?:\\.\\d{1,2})?\\s+is debited from your account ending\\s+(?:in\\s+)?(\\d{4})"
-        r"\\s+towards VPA\\s+[^()]*?\\(([^()]*)\\)\\s+on\\s+(\\d{2}-\\d{2}-\\d{2,4})",
+        r"Rs\.?\s*[\d,]+(?:\.\d{1,2})?\s+is debited from your account ending\s+(?:in\s+)?(\d{4})"
+        r"\s+towards VPA\s+[^()]*?\(([^()]*)\)\s+on\s+(\d{2}-\d{2}-\d{2,4})",
         text,
         re.IGNORECASE,
     )
@@ -110,10 +110,10 @@ def parse_hdfc_email(message_id: str, body: str) -> Optional[dict]:
 
     # UPI credit: date and sender are in the Transaction Details section.
     if re.search(r"has been successfully credited to your HDFC Bank account", text, re.IGNORECASE):
-        account = re.search(r"account ending in\\s+(\\d{4})", text, re.IGNORECASE)
-        date_match = re.search(r"\\bDate\\s*:\\s*(\\d{2}-\\d{2}-\\d{2,4})", text, re.IGNORECASE)
+        account = re.search(r"account ending in\s+(\d{4})", text, re.IGNORECASE)
+        date_match = re.search(r"\bDate\s*:\s*(\d{2}-\d{2}-\d{2,4})", text, re.IGNORECASE)
         sender_match = re.search(
-            r"\\bSender\\s*:\\s*(.*?)\\s*\\(\\s*VPA\\s*:",
+            r"\bSender\s*:\s*(.*?)\s*\(\s*VPA\s*:",
             text,
             re.IGNORECASE,
         )
@@ -129,9 +129,9 @@ def parse_hdfc_email(message_id: str, body: str) -> Optional[dict]:
     # Debit-card purchase. The template is deliberately specific; a generic
     # "card" or "debited" phrase alone must not classify unrelated emails.
     card_debit = re.search(
-        r"Rs\\.?\\s*[\\d,]+(?:\\.\\d{1,2})?\\s+is debited from your HDFC Bank Debit Card ending\\s+(\\d{4})"
-        r"\\s+at\\s+(.+?)\\s+on\\s+(\\d{1,2}\\s+[A-Za-z]{3,9},?\\s+\\d{4})"
-        r"\\s+at\\s+(\\d{2}:\\d{2}:\\d{2})",
+        r"Rs\.?\s*[\d,]+(?:\.\d{1,2})?\s+is debited from your HDFC Bank Debit Card ending\s+(\d{4})"
+        r"\s+at\s+(.+?)\s+on\s+(\d{1,2}\s+[A-Za-z]{3,9},?\s+\d{4})"
+        r"\s+at\s+(\d{2}:\d{2}:\d{2})",
         text,
         re.IGNORECASE,
     )
@@ -147,9 +147,9 @@ def parse_hdfc_email(message_id: str, body: str) -> Optional[dict]:
 
     # ATM cash withdrawal: retain both the city/area and ATM identifier.
     atm = re.search(
-        r"Debit Card ending\\s+(\\d{4}).*?ATM withdrawal for Rs\\.?\\s*[\\d,]+(?:\\.\\d{1,2})?"
-        r"\\s+in\\s+(.+?)\\s+at\\s+(.+?)\\s+on\\s+"
-        r"(\\d{2}-\\d{2}-\\d{4})\\s+(\\d{2}:\\d{2}:\\d{2})",
+        r"Debit Card ending\s+(\d{4}).*?ATM withdrawal for Rs\.?\s*[\d,]+(?:\.\d{1,2})?"
+        r"\s+in\s+(.+?)\s+at\s+(.+?)\s+on\s+"
+        r"(\d{2}-\d{2}-\d{4})\s+(\d{2}:\d{2}:\d{2})",
         text,
         re.IGNORECASE,
     )
