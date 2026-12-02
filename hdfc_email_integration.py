@@ -177,6 +177,6 @@ def replace_hdfc_rows_with_email(
         ])
 
     return result, {
-        "removed_sms_rows": removed_count,
+        "removed_existing_hdfc_rows": removed_count,
         "email_rows": len(month_records),
     }
