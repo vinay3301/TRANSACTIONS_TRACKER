@@ -20,11 +20,11 @@ c. UPI Reference No.: 616189805913
 
 CARD_DEBIT = """Dear Customer,
 Greetings from HDFC Bank!
-Rs.360.00 is debited from your HDFC Bank Debit Card ending 3245 at KALYANI FILLING STATIO on 24 Nov, 2026 at 22:57:35.
+Rs.360.00 is debited from your HDFC Bank Debit Card ending 3245 at KALYANI FILLING STATIO on 24 Dec, 2026 at 22:57:35.
 """
 
 ATM_WITHDRAWAL = """Dear Card Holder,
-Thank you for using your HDFC Bank Debit Card ending 7934 for ATM withdrawal for Rs 10000.00 in GUNTUR at MANGALAGIRI 2 on 15-05-2026 15:19:58.
+Thank you for using your HDFC Bank Debit Card ending 7934 for ATM withdrawal for Rs 10000.00 in GUNTUR at MANGALAGIRI 2 on 15-05-2027 15:19:58.
 """
 
 
@@ -56,7 +56,7 @@ class HdfcEmailParserTests(unittest.TestCase):
         self.assertEqual(result["transaction_type"], "CARD")
         self.assertEqual(result["direction"], "DEBIT")
         self.assertEqual(result["amount"], 360.0)
-        self.assertEqual(result["date"], "2026-11-24")
+        self.assertEqual(result["date"], "2026-12-24")
         self.assertEqual(result["time"], "22:57:35")
         self.assertEqual(result["description"], "KALYANI FILLING STATIO")
         self.assertEqual(result["card_last4"], "3245")
@@ -66,11 +66,28 @@ class HdfcEmailParserTests(unittest.TestCase):
         self.assertEqual(result["transaction_type"], "ATM_WITHDRAWAL")
         self.assertEqual(result["direction"], "DEBIT")
         self.assertEqual(result["amount"], 10000.0)
-        self.assertEqual(result["date"], "2026-05-15")
+        self.assertEqual(result["date"], "2027-05-15")
         self.assertEqual(result["time"], "15:19:58")
         self.assertEqual(result["description"], "ATM CASH WITHDRAWAL - MANGALAGIRI 2")
         self.assertEqual(result["card_last4"], "7934")
         self.assertEqual(result["location"], "GUNTUR")
+
+    def test_transactions_before_2026_12_01_are_excluded(self):
+        old_upi_debit = UPI_DEBIT.replace("02-12-26", "30-11-26")
+        old_upi_credit = UPI_CREDIT.replace("01-12-26", "30-11-26")
+        old_card_debit = CARD_DEBIT.replace("24 Dec, 2026", "30 Nov, 2026")
+        old_atm = ATM_WITHDRAWAL.replace("15-05-2027", "30-11-2026")
+
+        self.assertIsNone(parse_hdfc_email("old-1", old_upi_debit))
+        self.assertIsNone(parse_hdfc_email("old-2", old_upi_credit))
+        self.assertIsNone(parse_hdfc_email("old-3", old_card_debit))
+        self.assertIsNone(parse_hdfc_email("old-4", old_atm))
+
+    def test_december_1_2026_is_inclusive(self):
+        on_cutoff = UPI_CREDIT.replace("01-12-26", "01-12-26")
+        result = parse_hdfc_email("cutoff-1", on_cutoff)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["date"], "2026-12-01")
 
     def test_non_transaction_account_update_is_ignored(self):
         body = "Your account update: Rs.2100.00 successfully credited. No transaction details."
