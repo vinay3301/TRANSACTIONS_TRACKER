@@ -44,7 +44,7 @@ class HdfcEmailOnlyTests(unittest.TestCase):
         rows, counts = replace_hdfc_rows_with_email(
             existing, records, 2026, 12, self.mapper
         )
-        self.assertEqual(counts, {"removed_sms_rows": 4, "email_rows": 2})
+        self.assertEqual(counts, {"removed_existing_hdfc_rows": 4, "email_rows": 2})
         self.assertEqual(len([r for r in rows if r[6] == "HDFC"]), 3)
         self.assertEqual([r for r in rows if r[6] == "HDFC"][0][0], "30/11")
         self.assertEqual([r for r in rows if r[6] == "HDFC"][1][4], "K968 KFC- MANGALAGIRI KIOSK")
@@ -60,7 +60,7 @@ class HdfcEmailOnlyTests(unittest.TestCase):
         rows, counts = replace_hdfc_rows_with_email(
             old_rows, records, 2026, 12, self.mapper
         )
-        self.assertEqual(counts["removed_sms_rows"], 2)
+        self.assertEqual(counts["removed_existing_hdfc_rows"], 2)
         self.assertEqual(counts["email_rows"], 1)
         self.assertEqual(len(rows), 1)
         # Ambiguous legacy rows do not arbitrarily donate a tag.
@@ -70,7 +70,7 @@ class HdfcEmailOnlyTests(unittest.TestCase):
         records = load_hdfc_staging_records(self.staging)
         first, _ = replace_hdfc_rows_with_email([], records, 2026, 12, self.mapper)
         second, counts = replace_hdfc_rows_with_email(first, records, 2026, 12, self.mapper)
-        self.assertEqual(counts["removed_sms_rows"], 2)
+        self.assertEqual(counts["removed_existing_hdfc_rows"], 2)
         self.assertEqual(len(second), 2)
         self.assertEqual(second, first)
 
