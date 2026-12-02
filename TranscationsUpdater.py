@@ -1273,10 +1273,13 @@ def run_transaction_update():
 
     # Read the staging tab once. A missing tab is treated as no staged email
     # records; a malformed/unreadable existing tab fails closed before writes.
-    hdfc_email_records = []
-    if "HDFC_EMAIL_STAGING" in all_worksheets:
-        staging_values = workbook.worksheet("HDFC_EMAIL_STAGING").get_all_values()
-        hdfc_email_records = load_hdfc_staging_records(staging_values)
+    if "HDFC_EMAIL_STAGING" not in all_worksheets:
+        raise RuntimeError(
+            "HDFC_EMAIL_STAGING is missing. Refusing to update monthly sheets "
+            "because HDFC transactions are email-only from 1 December 2026."
+        )
+    staging_values = workbook.worksheet("HDFC_EMAIL_STAGING").get_all_values()
+    hdfc_email_records = load_hdfc_staging_records(staging_values)
 
     print(
         "HDFC email staging loaded: "
