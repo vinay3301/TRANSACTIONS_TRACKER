@@ -16,7 +16,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def _amount(text: str) -> Optional[float]:
-    match = re.search(r"\bRs\.?\s*([\d,]+(?:\.\d{1,2})?)", text, re.IGNORECASE)
+    match = re.search(r"(?:\bRs\.?|\bINR|₹)\s*([\d,]+(?:\.\d{1,2})?)", text, re.IGNORECASE)
     if not match:
         return None
     return round(float(match.group(1).replace(",", "")), 2)
