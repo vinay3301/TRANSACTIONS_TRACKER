@@ -19,7 +19,7 @@ The transaction updater calls this staging endpoint at the start of each run. It
 
 ## Files
 
-- `Code.gs`: Gmail query, MIME extraction, HTML-to-text conversion, four-template parser, staging-tab creation, message-ID idempotency, and parser smoke test.
+- `Code.gs`: Gmail query, MIME extraction, HTML-to-text conversion, known-template and generic field-based parser, staging-tab creation, message-ID idempotency, and parser smoke test.
 - `appsscript.json`: V8 runtime, Asia/Kolkata timezone, Gmail Advanced Service, and Gmail read-only plus spreadsheet scopes.
 - `../../apps-script/HDFC_EMAIL_STAGING_WEB_APP_PATCH.gs`: locked staging function and authenticated `doPost()` endpoint.
 
