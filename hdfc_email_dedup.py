@@ -15,6 +15,7 @@ def extract_reference_id(text: str) -> Optional[str]:
     patterns = (
         r"\bUPI\s+(?:transaction\s+)?reference\s*(?:no\.?|number)?\s*[:#.-]?\s*(\d{8,})",
         r"\bUPI\s+RRN\s*[:#.-]?\s*(\d{8,})",
+        r"\\bUMRN\\s*[:#.-]?\\s*([A-Z0-9]{8,})",
         r"\bRRN\s*[:#.-]?\s*(\d{8,})",
         r"\btransaction\s+reference\s*(?:no\.?|number)?\s*[:#.-]?\s*(\d{8,})",
     )
