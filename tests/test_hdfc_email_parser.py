@@ -97,6 +97,39 @@ class HdfcEmailParserTests(unittest.TestCase):
         body = "Rs.500.00 credited to your card ending 1234."
         self.assertIsNone(parse_hdfc_email("gmail-6", body))
 
+
+    def test_generic_ach_emi_debit_email_is_extracted(self):
+        body = """Dear Customer,
+Rs.10773.00 has been debited from HDFC Bank Account Number XXXXXXXXXX4299 towards IDFC FIRST BANK LT/0130731881 with UMRN HDFC7022304261031977 on 03-Dec-2026.
+Assuring you of our best services at all times."""
+        received_ms = int(datetime(2026, 12, 3, 9, 0, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        result = parse_hdfc_email("emi-1", body, received_at_ms=received_ms)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["transaction_type"], "ACH")
+        self.assertEqual(result["direction"], "DEBIT")
+        self.assertEqual(result["amount"], 10773.0)
+        self.assertEqual(result["date"], "2026-12-03")
+        self.assertEqual(result["description"], "IDFC FIRST BANK LT/0130731881")
+        self.assertEqual(result["account_last4"], "4299")
+        self.assertEqual(result["time"], "14:30:00")
+        self.assertEqual(result["_reference_id"], None)
+        self.assertNotIn("HDFC7022304261031977", str(self.public_fields(result)))
+
+    def test_generic_parser_ignores_emi_due_reminder(self):
+        body = "Your EMI of Rs.10773.00 will be debited towards IDFC FIRST BANK on 03-Dec-2026. Keep your account funded."
+        self.assertIsNone(parse_hdfc_email("emi-reminder", body))
+
+    def test_generic_parser_requires_explicit_transaction_date(self):
+        body = "Rs.10773.00 has been debited towards IDFC FIRST BANK with UMRN HDFC7022304261031977."
+        self.assertIsNone(parse_hdfc_email("emi-no-date", body))
+
+    def test_generic_parser_accepts_inr_amount_marker(self):
+        body = "INR 250.00 has been debited from account number XXXXXXX4299 towards TEST MERCHANT on 03-Dec-2026."
+        result = parse_hdfc_email("inr-generic", body, received_at_ms=1796280000000)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["amount"], 250.0)
+        self.assertEqual(result["direction"], "DEBIT")
+
     def test_unknown_or_empty_message_is_ignored(self):
         self.assertIsNone(parse_hdfc_email("", UPI_DEBIT))
         self.assertIsNone(parse_hdfc_email("gmail-7", ""))
