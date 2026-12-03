@@ -8,7 +8,9 @@ The transaction updater calls this staging endpoint at the start of each run. It
 
 - Reads `alerts@hdfcbank.bank.in` using the Gmail Advanced Service.
 - Uses Gmail message IDs to skip messages already staged.
-- Supports UPI debit, UPI credit, debit-card debit, and ATM withdrawal only.
+- Supports known UPI/card/ATM templates plus a conservative field-based fallback for unfamiliar HDFC transaction alerts, including ACH/NACH/mandate/EMI debits.
+- The fallback requires an amount, explicit completed-transaction wording, a transaction date, and a meaningful description. Reminder/due-date messages are rejected; uncertain formats are not staged.
+- UMRN and other labelled references are retained only in the private staging metadata column.
 - Enforces the transaction-date cutoff of **1 December 2026 inclusive**.
 - Uses Gmail `internalDate` converted to `Asia/Kolkata` as the UPI time fallback; explicit card/ATM times take precedence.
 - Writes normalized records to `HDFC_EMAIL_STAGING`.
