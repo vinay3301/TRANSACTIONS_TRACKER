@@ -112,7 +112,7 @@ Assuring you of our best services at all times."""
         self.assertEqual(result["description"], "IDFC FIRST BANK LT/0130731881")
         self.assertEqual(result["account_last4"], "4299")
         self.assertEqual(result["time"], "14:30:00")
-        self.assertEqual(result["_reference_id"], None)
+        self.assertEqual(result["_reference_id"], "HDFC7022304261031977")
         self.assertNotIn("HDFC7022304261031977", str(self.public_fields(result)))
 
     def test_generic_parser_ignores_emi_due_reminder(self):
