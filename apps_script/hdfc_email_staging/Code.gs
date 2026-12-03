@@ -206,7 +206,7 @@ function parseHdfcAlert_(messageId, body, receivedAt) {
   const amount = Number(amountMatch[1].replace(/,/g, ""));
   if (!Number.isFinite(amount)) return null;
   const referenceMatch = text.match(
-    /\b(?:UPI\s+(?:transaction\s+)?reference\s*(?:no\.?|number)?|UPI\s+RRN|RRN|transaction\s+reference\s*(?:no\.?|number)?)\s*[:#.-]?\s*(\d{8,})/i
+    /\b(?:UPI\s+(?:transaction\s+)?reference\s*(?:no\.?|number)?|UPI\s+RRN|RRN|transaction\s+reference\s*(?:no\.?|number)?|UMRN)\s*[:#.-]?\s*([A-Z0-9]{8,})/i
   );
   const referenceId = referenceMatch ? referenceMatch[1] : "";
 
@@ -279,29 +279,29 @@ function parseGenericHdfcTransaction_(messageId, text, amount, referenceId, rece
     "deposit", "refund", "cashback"].some(term => lower.includes(term));
   if (debit === credit) return null;
 
-  let dateMatch = text.match(/\\bon\\s+(\\d{1,2}[- ](?:[A-Za-z]{3,9}|\\d{1,2})[- ]\\d{2,4})\\b/i);
-  if (!dateMatch) dateMatch = text.match(/\\bDate\\s*:\\s*(\\d{1,2}[- ](?:[A-Za-z]{3,9}|\\d{1,2})[- ]\\d{2,4})\\b/i);
+  let dateMatch = text.match(/\bon\s+(\d{1,2}[- ](?:[A-Za-z]{3,9}|\d{1,2})[- ]\d{2,4})\b/i);
+  if (!dateMatch) dateMatch = text.match(/\bDate\s*:\s*(\d{1,2}[- ](?:[A-Za-z]{3,9}|\d{1,2})[- ]\d{2,4})\b/i);
   const date = dateMatch ? parseHdfcDate_(dateMatch[1]) : null;
   if (!date || date < HDFC_CONFIG.cutoff) return null;
 
   let description = "";
   const patterns = [
-    /\\btowards?\\s+(.+?)(?=\\s+(?:with\\s+UMRN|UMRN|\\b(?:on|dated)\\s+\\d)|$)/i,
-    /\\b(?:at|by)\\s+(.+?)(?=\\s+(?:on|dated)\\s+\\d|$)/i
+    /\btowards?\s+(.+?)(?=\s+(?:with\s+UMRN|UMRN|\b(?:on|dated)\s+\d)|$)/i,
+    /\b(?:at|by)\s+(.+?)(?=\s+(?:on|dated)\s+\d|$)/i
   ];
   for (const pattern of patterns) {
     const found = text.match(pattern);
     if (found) { description = found[1].trim().replace(/[ .,:;-]+$/, ""); break; }
   }
   if (!description) {
-    const found = text.match(/\\bto\\s+(?!your\\s+HDFC|HDFC\\s+Bank\\s+Account)(.+?)(?=\\s+(?:on|dated)\\s+\\d|$)/i);
+    const found = text.match(/\bto\s+(?!your\s+HDFC|HDFC\s+Bank\s+Account)(.+?)(?=\s+(?:on|dated)\s+\d|$)/i);
     if (found) description = found[1].trim().replace(/[ .,:;-]+$/, "");
   }
   if (!description || description.length > 120) return null;
 
-  let account = text.match(/(?:account\\s+number|account\\s+ending(?:\\s+in)?)\\s+[^\\s]*?(\\d{4})\\b/i);
-  if (!account) account = text.match(/A\\/c\\s*[Xx*]*(\\d{4})\\b/i);
-  const type = /\\b(?:ACH|NACH|UMRN|mandate|EMI)\\b/i.test(text) ? "ACH" : "OTHER";
+  let account = text.match(/(?:account\s+number|account\s+ending(?:\s+in)?)\s+[^\s]*?(\d{4})\b/i);
+  if (!account) account = text.match(/A\/c\s*[Xx*]*(\d{4})\b/i);
+  const type = /\b(?:ACH|NACH|UMRN|mandate|EMI)\b/i.test(text) ? "ACH" : "OTHER";
   return makeHdfcRecord_(messageId, type, debit ? "DEBIT" : "CREDIT", amount, date, description, {
     account_last4: account ? account[1] : "",
     reference_id: referenceId,
@@ -360,7 +360,6 @@ function testHdfcEmailParser() {
     {
       name: "UPI debit",
       body: "Rs.5.00 is debited from your account ending 4299 towards VPA ******4026@ybl (Sri Ravi FANCY store) on 02-12-26. UPI transaction reference no.: 250596163366.",
-    /\bUMRN\s*[:#.-]?\s*([A-Z0-9]{8,})/i,
       expected: { transaction_type: "UPI", direction: "DEBIT", date: "2026-12-02", description: "SRI RAVI FANCY STORE", account_last4: "4299", time: "14:40:11" }
     },
     {
@@ -377,6 +376,11 @@ function testHdfcEmailParser() {
       name: "ATM withdrawal",
       body: "Thank you for using your HDFC Bank Debit Card ending 7934 for ATM withdrawal for Rs 10000.00 in GUNTUR at MANGALAGIRI 2 on 15-05-2027 15:19:58.",
       expected: { transaction_type: "ATM_WITHDRAWAL", direction: "DEBIT", date: "2027-05-15", description: "ATM CASH WITHDRAWAL - MANGALAGIRI 2", card_last4: "7934", location: "GUNTUR", time: "15:19:58" }
+    },
+    {
+      name: "ACH EMI debit",
+      body: "Rs.10773.00 has been debited from HDFC Bank Account Number XXXXXXXXXX4299 towards IDFC FIRST BANK LT/0130731881 with UMRN HDFC7022304261031977 on 03-Dec-2026.",
+      expected: { transaction_type: "ACH", direction: "DEBIT", date: "2026-12-03", description: "IDFC FIRST BANK LT/0130731881", account_last4: "4299", reference_id: "HDFC7022304261031977" }
     }
   ];
 
