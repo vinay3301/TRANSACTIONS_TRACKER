@@ -186,4 +186,72 @@ def parse_hdfc_email(
     return None
 
 
-def _parse_generic_transaction(message_id, text, amount, reference_id, received_at_ms):\n    """Field-based fallback inspired by the original HDFC SMS classifier.\n\n    Sender filtering happens in the Gmail query. This function still requires\n    transaction language and independently extractable fields; reminders and\n    scheduled/due alerts are not treated as completed transactions.\n    """\n    lower = text.lower()\n    non_transaction_terms = (\n        "will be debited", "is due on", "due date", "emi alert",\n        "reminder", "keep your account funded", "avoid charges",\n        "re-presentation", "scheduled for", "to be debited",\n    )\n    if any(term in lower for term in non_transaction_terms):\n        return None\n\n    debit_terms = ("has been debited", "is debited", "debited", "withdrawn",\n                   "withdrawal", "spent", "purchase", "paid from")\n    credit_terms = ("has been credited", "is credited", "credited",\n                    "received", "deposit", "refund", "cashback")\n    is_debit = any(term in lower for term in debit_terms)\n    is_credit = any(term in lower for term in credit_terms)\n    if is_debit == is_credit:\n        return None\n    direction = "DEBIT" if is_debit else "CREDIT"\n\n    # Prefer an explicit transaction date after 'on'; do not use email date\n    # as the transaction date because that could silently misdate a record.\n    date_match = re.search(\n        r"\\bon\\s+(\\d{1,2}[- ](?:[A-Za-z]{3,9}|\\d{1,2})[- ]\\d{2,4})\\b",\n        text, re.IGNORECASE,\n    )\n    if not date_match:\n        date_match = re.search(\n            r"\\bDate\\s*:\\s*(\\d{1,2}[- ](?:[A-Za-z]{3,9}|\\d{1,2})[- ]\\d{2,4})\\b",\n            text, re.IGNORECASE,\n        )\n    date = _parse_date(date_match.group(1)) if date_match else None\n    if not date:\n        return None\n\n    # Extract a beneficiary/merchant phrase, stopping before reference and\n    # date metadata. 'towards' is preferred for ACH/NACH/mandate alerts.\n    description = ""\n    description_patterns = (\n        r"\\btowards?\\s+(.+?)(?=\\s+(?:with\\s+UMRN|UMRN|\\b(?:on|dated)\\s+\\d)|$)",\n        r"\\b(?:at|by)\\s+(.+?)(?=\\s+(?:on|dated)\\s+\\d|$)",\n    )\n    for pattern in description_patterns:\n        found = re.search(pattern, text, re.IGNORECASE)\n        if found:\n            description = found.group(1).strip(" .,:;-\\t")\n            break\n    if not description:\n        # A limited 'to' fallback, excluding account-number boilerplate.\n        found = re.search(\n            r"\\bto\\s+(?!your\\s+HDFC|HDFC\\s+Bank\\s+Account)(.+?)(?=\\s+(?:on|dated)\\s+\\d|$)",\n            text, re.IGNORECASE,\n        )\n        if found:\n            description = found.group(1).strip(" .,:;-\\t")\n    if not description or len(description) > 120:\n        return None\n\n    account = re.search(\n        r"(?:account\\s+number|account\\s+ending(?:\\s+in)?)\\s+[^\\s]*?(\\d{4})\\b",\n        text, re.IGNORECASE,\n    )\n    if not account:\n        account = re.search(r"\\bA/c\\s*\\*{0,}[Xx*]*(\\d{4})\\b", text, re.IGNORECASE)\n    transaction_type = (\n        "ACH" if any(term in lower for term in ("ach", "nach", "umrn", "mandate", "emi"))\n        else "OTHER"\n    )\n    if transaction_type == "ACH" and not re.search(r"\\b(?:ACH|NACH|UMRN|mandate|EMI)\\b", text, re.IGNORECASE):\n        return None\n\n    return _record(\n        message_id, transaction_type, direction, amount, date, description,\n        account_last4=account.group(1) if account else None,\n        reference_id=reference_id, received_at_ms=received_at_ms,\n    )\n
+def _parse_generic_transaction(message_id, text, amount, reference_id, received_at_ms):
+    """Conservative field-based fallback inspired by the original SMS classifier."""
+    lower = text.lower()
+    non_transaction_terms = (
+        "will be debited", "is due on", "due date", "emi alert", "reminder",
+        "keep your account funded", "avoid charges", "re-presentation",
+        "scheduled for", "to be debited",
+    )
+    if any(term in lower for term in non_transaction_terms):
+        return None
+
+    debit_terms = ("has been debited", "is debited", "debited", "withdrawn",
+                   "withdrawal", "spent", "purchase", "paid from")
+    credit_terms = ("has been credited", "is credited", "credited", "received",
+                    "deposit", "refund", "cashback")
+    is_debit = any(term in lower for term in debit_terms)
+    is_credit = any(term in lower for term in credit_terms)
+    if is_debit == is_credit:
+        return None
+    direction = "DEBIT" if is_debit else "CREDIT"
+
+    date_match = re.search(
+        r"\bon\s+(\d{1,2}[- ](?:[A-Za-z]{3,9}|\d{1,2})[- ]\d{2,4})\b",
+        text, re.IGNORECASE,
+    )
+    if not date_match:
+        date_match = re.search(
+            r"\bDate\s*:\s*(\d{1,2}[- ](?:[A-Za-z]{3,9}|\d{1,2})[- ]\d{2,4})\b",
+            text, re.IGNORECASE,
+        )
+    date = _parse_date(date_match.group(1)) if date_match else None
+    if not date:
+        return None
+
+    description = ""
+    description_patterns = (
+        r"\btowards?\s+(.+?)(?=\s+(?:with\s+UMRN|UMRN|\b(?:on|dated)\s+\d)|$)",
+        r"\b(?:at|by)\s+(.+?)(?=\s+(?:on|dated)\s+\d|$)",
+    )
+    for pattern in description_patterns:
+        found = re.search(pattern, text, re.IGNORECASE)
+        if found:
+            description = found.group(1).strip(" .,:;-\t")
+            break
+    if not description:
+        found = re.search(
+            r"\bto\s+(?!your\s+HDFC|HDFC\s+Bank\s+Account)(.+?)(?=\s+(?:on|dated)\s+\d|$)",
+            text, re.IGNORECASE,
+        )
+        if found:
+            description = found.group(1).strip(" .,:;-\t")
+    if not description or len(description) > 120:
+        return None
+
+    account = re.search(
+        r"(?:account\s+number|account\s+ending(?:\s+in)?)\s+[^\s]*?(\d{4})\b",
+        text, re.IGNORECASE,
+    )
+    if not account:
+        account = re.search(r"\bA/c\s*[Xx*]*(\d{4})\b", text, re.IGNORECASE)
+    transaction_type = (
+        "ACH" if any(term in lower for term in ("ach", "nach", "umrn", "mandate", "emi"))
+        else "OTHER"
+    )
+    return _record(
+        message_id, transaction_type, direction, amount, date, description,
+        account_last4=account.group(1) if account else None,
+        reference_id=reference_id, received_at_ms=received_at_ms,
+    )
