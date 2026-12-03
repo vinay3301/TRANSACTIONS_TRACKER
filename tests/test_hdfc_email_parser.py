@@ -115,6 +115,22 @@ Assuring you of our best services at all times."""
         self.assertEqual(result["_reference_id"], "HDFC7022304261031977")
         self.assertNotIn("HDFC7022304261031977", str(self.public_fields(result)))
 
+    def test_original_hdfc_sms_ignore_keywords_reject_email_before_template_matching(self):
+        ignored_phrases = (
+            "is due on",
+            "will be debited",
+            "keep your account funded",
+            "emi alert",
+            "reminder",
+            "avoid charges",
+            "re-presentation",
+        )
+        for phrase in ignored_phrases:
+            with self.subTest(phrase=phrase):
+                self.assertIsNone(
+                    parse_hdfc_email(f"ignored-{phrase}", UPI_DEBIT + " " + phrase)
+                )
+
     def test_generic_parser_ignores_emi_due_reminder(self):
         body = "Your EMI of Rs.10773.00 will be debited towards IDFC FIRST BANK on 03-Dec-2026. Keep your account funded."
         self.assertIsNone(parse_hdfc_email("emi-reminder", body))
