@@ -1,0 +1,622 @@
+TRANSACTIONS_TRACKER — THINGS TO LOOK OUT FOR
+==============================================
+
+Purpose
+-------
+This file is a mandatory change-control and technical continuity guide for anyone
+analysing, debugging, refactoring, or changing this repository. Read it before
+starting work. Its purpose is to prevent previously solved problems, safety
+controls, and business rules from being accidentally removed or weakened.
+
+MANDATORY CHANGE-CONTROL RULES
+------------------------------
+
+1. READ THIS FILE FIRST
+   Before every repository analysis or change, read this file and the relevant
+   current source files, tests, README sections, and related PR history.
+
+2. PRESERVE EXISTING WORKING LOGIC
+   Do not remove, replace, simplify, bypass, or materially alter any protected
+   logic described below merely because a different implementation looks cleaner.
+   Do not assume that a later PR or current branch automatically contains every
+   fix that was made manually in Apps Script or in production.
+
+3. EXPLICIT APPROVAL IS REQUIRED
+   If a proposed change would modify or remove a protected technical feature,
+   safety rule, data flow, matching rule, privacy boundary, scheduler, or
+   integration behaviour, STOP and ask the repository owner for approval before
+   making that change.
+
+   Use this wording:
+   "This change would modify [specific protected logic]. It is documented in
+   Thing_to_Look_Out.txt as logic that must be preserved. The reason for the
+   proposed change is [reason], and the expected impact is [impact]. Do you
+   explicitly approve this specific change?"
+
+   Do not interpret general permission to fix a bug, update a file, or work on a
+   PR as approval to change unrelated protected behaviour. Approval must be
+   specific to the proposed change.
+
+4. EXPLAIN NECESSITY AND IMPACT
+   Before asking for approval, explain:
+   - what currently happens;
+   - what is wrong or why a change is necessary;
+   - exactly which protected behaviour would change;
+   - alternatives that preserve the existing behaviour;
+   - tests and live checks needed to prove the change is safe.
+
+5. NO BLIND WHOLE-FILE REPLACEMENTS
+   Before replacing a complete file, compare it with the current repository
+   version and all known production/manual fixes. Preserve unrelated functions,
+   comments, configuration, tests, and safety behaviour. Prefer a minimal,
+   reviewed patch.
+
+6. TEST THE REAL BOUNDARY, NOT JUST A HELPER
+   A parser unit test does not prove Gmail retrieval works. A mocked HTTP test
+   does not prove the deployed Apps Script endpoint works. A successful staging
+   call does not by itself prove the monthly sheet was updated correctly.
+   Identify what each test actually covers and what still requires live
+   verification.
+
+7. NO UNAPPROVED PRODUCTION ACTIONS
+   Do not trigger a production GitHub Actions run, change Apps Script deployment,
+   alter Gmail messages, modify live Google Sheets, change secrets, or change
+   Termux scheduling unless the owner explicitly asks for that exact action.
+   Do not expose tokens, credentials, raw email bodies, or private transaction
+   data in logs, commits, PR comments, or documentation.
+
+8. KEEP THIS FILE CURRENT
+   When an approved change alters a protected feature, update this file in the
+   same reviewed change. Add the issue, root cause, exact fix, affected files,
+   regression tests, and relevant PR/commit link. Never silently rewrite history.
+
+9. DISTINGUISH VERIFIED FACTS FROM ASSUMPTIONS
+   Label a behaviour as verified only when supported by source code, tests, PR
+   diff, or an observed production result. If a detail is reconstructed from
+   conversation history, say so. Do not invent an issue or claim a PR fixed
+   something that its diff did not change.
+
+10. APPS SCRIPT AND REPOSITORY SOURCE MUST BE COMPARED
+    The Apps Script editor/deployment can diverge from the repository. Before
+    editing either one, identify the exact source/version being changed and
+    compare it with the other. Never assume the deployed Apps Script and
+    apps_script/hdfc_email_staging/Code.gs are identical.
+
+
+PROTECTED ARCHITECTURE AND BUSINESS RULES
+-----------------------------------------
+
+A. BANK SOURCE POLICY AND DATE CUTOFF
+   - HDFC transactions dated 1 December 2026 inclusive and later are sourced
+     only from HDFC Gmail email staging.
+   - HDFC SMS/XML records must not be imported as a fallback for dates on or
+     after 1 December 2026.
+   - Historical HDFC rows before 1 December 2026 remain in the workbook.
+   - Bank of Baroda (BOB) continues to be ingested from SMS Backup & Restore XML.
+   - The XML bank filter must continue to isolate BOB; do not re-enable HDFC SMS
+     ingestion without explicit approval.
+   - The cutoff is based on the transaction date inside the alert, not merely
+     the email received date.
+   - Existing monthly tabs from JULY2026 onward are processed; missing month
+     tabs are not created.
+
+B. HDFC GMAIL INGESTION — MIME EXTRACTION IS CRITICAL
+   - Only the configured sender is considered: alerts@hdfcbank.bank.in.
+   - Gmail query currently uses:
+     from:alerts@hdfcbank.bank.in after:2026/11/29
+   - Gmail access is read-only. Never mark messages read/unread, label, archive,
+     delete, send, or otherwise modify Gmail messages.
+   - Prefer text/plain MIME when it can be decoded; use HTML MIME converted to
+     readable text when plain text is unavailable.
+   - MIME decoding must handle the actual data representation returned by the
+     Gmail API. Do not assume payload.body.data is always a Base64URL string.
+   - Preserve the production-tested GmailApp fallback: when Gmail API MIME
+     body data is missing or has an unexpected representation (including the
+     observed Array/object form), retrieve readable content with
+     GmailApp.getPlainBody(); if necessary use GmailApp.getBody() followed by
+     HTML-to-readable-text conversion.
+   - Keep UTF-8 decoding correct. Keep the plain-text-first / HTML-fallback
+     ordering and do not discard a working fallback during parser refactoring.
+   - Never log email body text, account numbers, transaction descriptions,
+     amounts, Gmail message IDs, reference IDs, or tokens. Diagnostics should
+     describe safe metadata only (for example MIME type, whether a body exists,
+     data type, and whether fallback succeeded).
+   - Do not treat sender identity alone as proof that an email is a completed
+     transaction. The parser must validate the content.
+
+   IMPORTANT LIVE INCIDENT (3 December 2026):
+   - The Gmail API MIME diagnostic showed text/html body data present but
+     represented as an Array/object, not a string. The original Base64URL
+     decoder expected a string, so it skipped the MIME part and extracted no
+     usable message body.
+   - The parser smoke test passed because it tested supplied text fixtures; it
+     did not exercise Gmail API MIME extraction or the live Gmail retrieval path.
+   - Version 8 fixed the live extraction path by retaining MIME decoding for
+     valid string data and adding GmailApp.getPlainBody() fallback, with
+     GmailApp.getBody() plus HTML conversion as the secondary fallback.
+   - The user ran stageHdfcEmails() successfully. The observed aggregate result
+     was scanned=23, newly_staged=2, unsupported_or_pre_cutoff=4,
+     already_staged_skipped=17. The ₹10,773 EMI email was confirmed in the
+     staging sheet and then verified in the monthly transactions sheet.
+   - This is a verified production fix from the Apps Script debugging session.
+     Do not remove it.
+   - IMPORTANT SOURCE-DRIFT NOTE: At the time this document was created, the
+     repository's main-branch apps_script/hdfc_email_staging/Code.gs still
+     contained the earlier MIME-only extractMessageText_()/decodeBody_()
+     implementation and did not contain the Version 8 GmailApp fallback.
+     The live Apps Script had Version 8, but the repository source had not yet
+     been synchronized. Never claim they are the same. A later approved task
+     must reconcile the repository file with the verified live Version 8 while
+     preserving all other logic. Do not overwrite the working live Apps Script
+     with the older repository copy.
+
+C. HDFC PARSING RULES
+   - Known formats: UPI debit, UPI credit, debit-card debit, ATM withdrawal.
+   - A conservative generic fallback supports completed ACH/NACH/mandate/EMI
+     transactions and other unfamiliar alerts only when the required fields
+     are explicit and unambiguous.
+   - Generic fallback must require a valid amount, clear completed debit or
+     credit direction, transaction date on/after cutoff, and meaningful
+     beneficiary/merchant description. Account suffix may be extracted when
+     present.
+   - ACH/NACH/UMRN/mandate/EMI wording classifies the generic transaction as
+     ACH.
+   - Do not guess ambiguous debit/credit direction, missing dates, missing
+     descriptions, or unsupported formats. Reject incomplete records.
+   - Retain the HDFC non-transaction exclusions inherited from the original SMS
+     detector. The exact phrases are:
+       * is due on
+       * will be debited
+       * keep your account funded
+       * emi alert
+       * reminder
+       * avoid charges
+       * re-presentation
+     These exclusions must run before known-template and generic fallback
+     matching so reminder/scheduled messages cannot become completed
+     transactions.
+   - Generic parser exclusions also cover due date, scheduled for, and
+     to be debited wording. Keep the exclusions conservative; do not broadly
+     reject harmless words such as debit, credit, account, card, payment, or
+     transfer.
+   - ₹10,773 EMI regression sample:
+     "Rs.10773.00 has been debited from HDFC Bank Account Number
+     XXXXXXXXXX4299 towards IDFC FIRST BANK LT/0130731881 with UMRN
+     HDFC7022304261031977 on 03-Dec-2026."
+     Expected: amount 10773.00; ACH; DEBIT; date 2026-12-03;
+     description IDFC FIRST BANK LT/0130731881; account_last4 4299;
+     UMRN stored only in private staging reference metadata.
+   - Do not change the parser's field priority or loosen matching without tests
+     using real representative samples.
+
+D. TIME HANDLING
+   - Explicit transaction time in card/ATM alerts takes precedence.
+   - UPI alerts without a transaction time use Gmail API internalDate converted
+     to Asia/Kolkata (IST) as the fallback time.
+   - Validate that times are real clock times (00:00:00 through 23:59:59),
+     not merely strings that look like a time.
+   - Missing or invalid transaction time must fail closed before monthly writes
+     where it would make matching/idempotency unsafe.
+   - Do not substitute current time for a missing transaction time.
+
+E. STAGING TAB AND IDEMPOTENCY
+   - Staging tab: HDFC_EMAIL_STAGING in the existing transaction workbook.
+   - Preserve the expected 15-column schema:
+     gmail_message_id, bank, transaction_type, direction, amount,
+     transaction_date, transaction_time, description, account_last4,
+     card_last4, location, received_at_ist, _reference_id, stage_status,
+     staged_at_ist.
+   - Gmail message ID is the idempotency key. Previously staged message IDs
+     must be skipped on repeat runs.
+   - Apps Script staging must use LockService script locking to prevent
+     overlapping requests from staging the same message concurrently.
+   - New rows start as PENDING. The Python updater does not change stage_status,
+     delete staging rows, or mark them processed.
+   - Validate the staging header before writing. Do not silently rewrite an
+     unexpected existing header.
+   - The updater must fail closed for missing tab, empty tab, header-only tab,
+     no eligible post-cutoff HDFC records, duplicate Gmail IDs, invalid
+     direction/amount/date/time, or other unusable staging records.
+   - Do not proceed with monthly writes when staging has not been positively
+     confirmed successful.
+
+F. PRIVACY AND METADATA BOUNDARIES
+   - Gmail message IDs are used for staging idempotency and remain in staging.
+   - UMRN/UPI reference IDs are private matching metadata only; they must not
+     appear in normal monthly transaction columns or reports.
+   - VPA values and raw email bodies must not be staged or included in monthly
+     rows/reports.
+   - Keep underscore-prefixed/internal metadata private and strip it from
+     public fields.
+   - The Web App returns aggregate counts only, not transaction details.
+   - Never log the shared token, request headers, endpoint URL, raw response
+     body, email content, or private identifiers.
+   - Staging tab visibility is not a security boundary; workbook users may be
+     able to see staging metadata.
+
+G. AUTHENTICATED WEB APP HANDOFF
+   - The updater calls the HDFC staging endpoint before monthly worksheet
+     writes.
+   - Action is stage_hdfc_emails; shared token is checked in Apps Script using
+     constant-time comparison helper.
+   - HDFC_STAGING_WEB_APP_URL and HDFC_STAGING_WEB_APP_TOKEN are supplied as
+     GitHub Actions secrets; HDFC_STAGING_WEB_APP_TOKEN is also stored in Apps
+     Script Script Properties.
+   - stageHdfcEmails() must be protected by ScriptLock.
+   - The endpoint returns only safe aggregate counts and fixed error codes.
+   - Missing configuration, wrong token, HTTP failure, invalid JSON, malformed
+     response, or unsuccessful staging response must stop the updater before
+     monthly sheet writes (fail closed).
+   - The staging endpoint is not a Gmail-arrival trigger. It runs when the
+     existing transaction updater is started by Termux dispatch or manually.
+
+H. MONTHLY SHEET REBUILD AND DEDUPLICATION
+   - For each eligible month, remove all legacy HDFC rows dated on/after
+     2026-12-01 and rebuild those rows from validated staging email records.
+   - Preserve pre-cutoff HDFC history, BOB rows, cash/manual rows, and unrelated
+     transaction rows.
+   - Repeated runs with the same staging records must be deterministic and
+     idempotent; do not append duplicate HDFC rows.
+   - If the rebuild intentionally leaves no HDFC transaction rows, the old
+     post-cutoff HDFC rows must still be cleared. Do not skip clearing simply
+     because there are zero replacement rows.
+   - Preserve an existing HDFC category/tag only when a prior row has the same
+     date and signed amount and a uniquely closest transaction time within
+     30 seconds. Ambiguous/equally close matches must not transfer a tag.
+   - Keep source-bank column and the workbook's header/balance areas intact.
+   - Do not modify staging status as part of the monthly rebuild.
+
+I. CROSS-SOURCE MATCHING AND CONTACT MAPPING
+   - Reference IDs may be used to prefer exact matches; they remain private.
+   - Fallback matching must be conservative and compare bank, date, direction,
+     amount, description, compatible account/card suffixes, and time.
+   - Ambiguous duplicate candidates or conflicting references must not be
+     merged. Do not guess.
+   - SMS counterparty extraction supports multiline and flattened To,
+     To|Info, and Info fields. VPA / UPI User are fallbacks only when explicit
+     beneficiary information is absent.
+   - For HDFC incoming UPI credit SMS, use the sender marker "from VPA" rather
+     than mistaking "to HDFC Bank A/c" as the counterparty. Stop at the VPA
+     handle; do not append UPI reference text.
+   - Preserve the canonical TRUPTI FOOD COURT mapping and its THRUPTHI FOOD
+     COURT alias. Add aliases to existing canonical names instead of creating
+     duplicate categories. Unknown counterparties should remain visible.
+   - Historical HDFC SMS parser/helper tests may remain in the repository;
+     they must not re-enable HDFC SMS ingestion in the live XML pipeline.
+
+J. STAGING HTTP RETRIES AND DIAGNOSTICS
+   - Safe HTTP diagnostics include status, sanitized reason phrase, content
+     type, response byte count, and a small allow-listed classification of
+     common error pages.
+   - Never print arbitrary response bodies, endpoint URL, token, or request
+     headers.
+   - Retry only transient HTTP statuses 429, 500, 502, 503, and 504, with the
+     bounded delays 5/15/30 seconds (three retries after the first attempt).
+   - Retry timeout/connection failures up to two times after the initial
+     attempt, with bounded 5/15 second delays.
+   - Permanent HTTP errors fail immediately. Exhausted retries fail closed.
+   - These retries rely on Gmail message-ID idempotency and Apps Script locking;
+     preserve both safeguards.
+
+K. SCHEDULING AND NOTIFICATIONS
+   - Termux is the scheduler for this project; do not add GitHub schedule or
+     independent hourly polling without explicit approval.
+   - Transaction workflow is dispatched using workflow_dispatch.
+   - Keep the existing transaction notification/report handoff separate from
+     HDFC staging. Notification failure must not roll back a successful sheet
+     update; the workflow's notification step is intentionally continue-on-error.
+   - Do not add Gmail push/Pub/Sub or an Apps Script time-driven trigger unless
+     explicitly approved.
+   - Preserve BOB SMS ingestion and the existing report/balance calculations
+     when changing HDFC logic.
+
+
+KNOWN ISSUES, ROOT CAUSES, AND FIXES — PULL REQUEST HISTORY
+-----------------------------------------------------------
+
+The following list covers every merged PR found on the repository's main
+history at the time this file was created (PRs #1 through #14). PR links are
+included for traceability. PR descriptions and diffs were inspected. Where a
+PR was a feature/safety addition rather than a response to a production error,
+it is described as such rather than labelled a bug fix.
+
+PR #1 — Fix SMS counterparty extraction and contact mapping
+https://github.com/vinay3301/TRANSACTIONS_TRACKER/pull/1
+Problem:
+- SMS beneficiary/merchant names could be missed or extracted inconsistently
+  from multiline and flattened messages. Alias spelling differences could
+  create inconsistent categories.
+Fix:
+- Added counterparty extraction for To, To|Info, and Info fields, including
+  multiline and single-line variants.
+- Added VPA and UPI User fallback extraction.
+- Added THRUPTHI FOOD COURT as an alias for canonical TRUPTI FOOD COURT.
+- Added regression tests and ran them before Google Sheets update steps.
+Protected lesson:
+- Prefer explicit beneficiary fields; preserve canonical category names and
+  keep unknown counterparties visible.
+
+PR #2 — Fix HDFC incoming UPI credit sender extraction
+https://github.com/vinay3301/TRANSACTIONS_TRACKER/pull/2
+Problem:
+- "credited to HDFC Bank A/c ... from VPA ..." could cause the destination
+  account wording to be mistaken for the sender/counterparty.
+Fix:
+- Give "from VPA" precedence for incoming HDFC UPI credit.
+- Capture only the VPA handle and stop before reference text.
+- Preserve existing contact aliases and unknown sender handles.
+Protected lesson:
+- Sender extraction order matters; do not replace this with generic To parsing.
+
+PR #3 — Add initial HDFC email parser for four transaction formats
+https://github.com/vinay3301/TRANSACTIONS_TRACKER/pull/3
+Problem / scope:
+- A separate, testable parser was needed to begin migration from HDFC SMS to
+  actual HDFC email alerts without changing the live transaction pipeline.
+Fix / implementation:
+- Added independent Python parser for UPI debit, UPI credit, debit-card debit,
+  and ATM withdrawal.
+- Added real sample-based tests, transaction-date cutoff of 1 December 2026
+  inclusive, and rejection of unsupported formats rather than guessing.
+Protected lesson:
+- Keep parser independent of Gmail retrieval and SMS pipeline; add a real
+  sample plus regression test before supporting a new format.
+
+PR #4 — Add private HDFC email metadata and conservative cross-source dedup
+https://github.com/vinay3301/TRANSACTIONS_TRACKER/pull/4
+Problem:
+- Email backfill could duplicate transactions already imported from SMS.
+- Weak matches could incorrectly merge similar transactions.
+Fix / implementation:
+- Added labelled reference extraction as private underscore-prefixed metadata.
+- Added IST conversion of Gmail internalDate for UPI time fallback.
+- Added conservative matching: exact reference preferred; fallback compares
+  core transaction fields and close time; ambiguous matches are rejected.
+- Tests ensure references/VPA are not exposed as public transaction fields.
+Protected lesson:
+- Private metadata must remain private; ambiguous matching must never guess.
+
+PR #5 — Add manual HDFC email staging tab ingestion
+https://github.com/vinay3301/TRANSACTIONS_TRACKER/pull/5
+Problem / scope:
+- Parsed email records needed a safe staging boundary before monthly-sheet
+  integration.
+Fix / implementation:
+- Added Apps Script Code.gs for read-only Gmail retrieval, MIME extraction,
+  Base64URL decoding, plain-text preference, HTML-to-text fallback, parsing,
+  staging-tab writes, and Gmail-message-ID deduplication.
+- Added the 15-column HDFC_EMAIL_STAGING schema, PENDING status, cutoff,
+  parser smoke test, manifest and setup documentation.
+- Manual function only; no trigger, GitHub handoff, or monthly sheet writes.
+Important MIME lesson:
+- The original MIME implementation assumes Gmail API body.data is a
+  Base64URL-encoded string. This assumption later failed against a live Gmail
+  response whose body.data was an Array/object. Do not assume parser fixture
+  tests validate MIME decoding. Preserve a real-message extraction test or
+  safe fallback for unexpected MIME representations.
+
+PR #6 — Replace HDFC SMS transactions with staged email records from December 2026
+https://github.com/vinay3301/TRANSACTIONS_TRACKER/pull/6
+Problem:
+- During cutover, post-cutoff HDFC SMS rows and email rows could coexist or
+  duplicate each other.
+Fix / implementation:
+- Rebuilt post-cutoff HDFC monthly rows exclusively from validated staging
+  email records.
+- Kept pre-cutoff HDFC history and BOB SMS ingestion unchanged.
+- Used conservative matching to retain tags only for unique matches.
+- Kept Gmail IDs, references, VPA, and raw bodies out of monthly rows/reports.
+Protected lesson:
+- HDFC post-cutoff source must remain email-only; BOB remains SMS-only.
+
+PR #7 — Fail safely on HDFC email rows without transaction time
+https://github.com/vinay3301/TRANSACTIONS_TRACKER/pull/7
+Problem:
+- An unmatched HDFC email without a usable transaction time could be appended
+  without a stable deduplication key, creating repeat-run duplicate risk.
+Fix:
+- Fail closed for the affected worksheet so the SMS fallback remains in place
+  in the then-current pre-cutover integration. This was a narrow safety
+  follow-up to PR #6; later email-only cutover rules are documented in PR #9.
+- Added regression coverage.
+Protected lesson:
+- Do not fabricate a time or append a non-idempotent row.
+
+PR #8 — Add automatic HDFC Gmail staging to transaction updater
+https://github.com/vinay3301/TRANSACTIONS_TRACKER/pull/8
+Problem / scope:
+- Manual staging needed a controlled authenticated handoff into the updater.
+Fix / implementation:
+- Added authenticated Apps Script doPost endpoint, shared-token validation,
+  ScriptLock, aggregate-only responses, and Python client call before monthly
+  worksheet writes.
+- Missing configuration, rejected requests, HTTP errors, or invalid response
+  stop the updater (fail closed).
+- Documented deployment and GitHub secret setup.
+Protected lesson:
+- Stage first, validate success, and only then write monthly sheets. Preserve
+  token checks, locking, aggregate-only response and fail-closed order.
+
+PR #9 — Make HDFC transaction ingestion email-only
+https://github.com/vinay3301/TRANSACTIONS_TRACKER/pull/9
+Problem:
+- Legacy HDFC SMS rows could remain alongside email-derived transactions,
+  causing duplicates (including confirmed duplicate pairs during cutover).
+Fix:
+- From 1 December 2026, rebuild HDFC rows only from validated email staging.
+- Remove all post-cutoff HDFC SMS rows before writing email rows.
+- Preserve pre-cutoff HDFC history and BOB rows.
+- Transfer existing category tags only for a unique closest date/amount/time
+  match. Fail closed if staging is missing or empty.
+Protected lesson:
+- Never use HDFC SMS as a fallback after the cutoff; never risk deleting rows
+  without a validated staging source.
+
+PR #10 — Document transaction pipeline and harden HDFC rebuild safeguards
+https://github.com/vinay3301/TRANSACTIONS_TRACKER/pull/10
+Problems found during repository-wide audit:
+- Header-only or empty staging could be mistaken for a valid source.
+- Staging with no eligible post-cutoff records could be used incorrectly.
+- Amounts could be non-finite (for example NaN).
+- Time strings could look valid while representing impossible clock times.
+- Legacy HDFC rows might not be cleared when a rebuild intentionally had zero
+  replacement rows.
+Fix:
+- Reject missing, empty, header-only, and no-eligible-record staging.
+- Require finite positive amounts and valid real clock times.
+- Clear legacy HDFC transaction rows even when no replacement transaction
+  rows remain.
+- Expanded README and regression tests.
+Protected lesson:
+- Validate all staging data before any monthly write and preserve the
+  zero-replacement clearing behaviour.
+
+PR #11 — Add privacy-safe diagnostics for HDFC staging HTTP failures
+https://github.com/vinay3301/TRANSACTIONS_TRACKER/pull/11
+Problem:
+- HTTP failures from Apps Script could be difficult to diagnose, but logging
+  the raw response could expose private data or secrets.
+Fix:
+- Added sanitized HTTP status/reason, content type, response byte count, and
+  allow-listed response classification (sign-in, permission, deployment,
+  quota, Apps Script error).
+- Kept updater fail-closed.
+Protected lesson:
+- Never log raw response body, token, headers, or endpoint URL.
+
+PR #12 — Add bounded retries for HDFC Gmail staging
+https://github.com/vinay3301/TRANSACTIONS_TRACKER/pull/12
+Problem:
+- Temporary HTTP gateway errors or transient connection/timeouts could fail
+  staging even when a later attempt might succeed.
+Fix:
+- Retry HTTP 429, 500, 502, 503, 504 up to three times after the first attempt,
+  with 5/15/30-second delays.
+- Retry timeout/connection errors up to two times after the first attempt,
+  with 5/15-second delays.
+- Permanent errors fail immediately; exhausted retries fail closed.
+- Relies on message-ID idempotency and ScriptLock.
+Protected lesson:
+- Do not make retries unbounded or retry permanent errors; do not remove the
+  idempotency/lock safeguards.
+
+PR #13 — Add generic HDFC transaction email parsing for ACH/EMI
+https://github.com/vinay3301/TRANSACTIONS_TRACKER/pull/13
+Problem:
+- The original four-template parser could not recognize a real ACH/NACH/EMI
+  debit email such as the ₹10,773 IDFC FIRST BANK alert.
+Fix:
+- Added conservative generic field-based fallback to Apps Script and Python.
+- Expanded amount formats to Rs, INR and ₹; expanded date formats.
+- Required explicit debit/credit wording, valid date, amount and description.
+- Added ACH classification, account suffix extraction, private UMRN metadata,
+  and rejection of reminders/scheduled/ambiguous/incomplete messages.
+- Added Python tests and Apps Script parser smoke fixture.
+Protected lesson:
+- Keep the generic fallback and exact EMI regression fixture. Never classify
+  "will be debited" or an EMI reminder as a completed debit.
+
+PR #14 — Filter non-transaction HDFC emails using legacy ignore keywords
+https://github.com/vinay3301/TRANSACTIONS_TRACKER/pull/14
+Problem:
+- Generic parsing could still be exposed to non-transaction reminder/due-date
+  messages that contain transaction-like amount or wording.
+Fix:
+- Reused the original HDFC SMS detector's exclusion phrases in both Apps
+  Script and Python parsers before template matching and generic fallback.
+- Added regression tests proving ignored phrases cannot be parsed.
+Protected lesson:
+- Keep these exact exclusions in both parsers and run them before matching.
+
+
+ADDITIONAL LIVE DEBUGGING HISTORY NOT REPRESENTED BY A MERGED PR
+-----------------------------------------------------------------
+
+These details came from the 2–3 December 2026 Apps Script debugging session.
+They are recorded separately because the fix was applied in the live Apps Script
+editor and was not yet synchronized to the repository when this file was made.
+
+1. Parser smoke test passed but real emails were not staged.
+   Root cause:
+   - The smoke test passed already-decoded text fixtures. It did not test
+     Gmail.Users.Messages.get(), MIME part traversal, Base64URL decoding, or
+     GmailApp fallback.
+   Fix:
+   - Add live-path diagnostics that report safe MIME metadata only.
+   - Add GmailApp.getPlainBody() fallback when Gmail API MIME data cannot be
+     decoded; use getBody() plus HTML conversion only as secondary fallback.
+   - Keep parser-only test and live staging test as separate validation steps.
+
+2. Gmail API body.data unexpectedly arrived as an Array/object.
+   Root cause:
+   - Decoder accepted only string data and attempted Base64URL decoding.
+   Fix:
+   - Version 8 retained valid MIME string decoding and added GmailApp fallback.
+   - Live log confirmed "HDFC GmailApp fallback: plain body retrieved."
+   - stageHdfcEmails() then staged two new records, including the verified
+     ₹10,773 EMI transaction.
+   - User verified the EMI row was correctly updated in the monthly sheet.
+
+3. The original MIME extraction behaviour must not regress again.
+   Required checks for any future MIME/parser change:
+   - text/plain extraction works;
+   - text/html extraction and HTML-to-text conversion work;
+   - Base64URL string data is decoded as UTF-8;
+   - unexpected Array/object MIME data takes the GmailApp plain-body fallback;
+   - empty plain body can fall through to HTML body fallback;
+   - unsupported/reminder messages remain rejected;
+   - a real HDFC EMI sample still parses correctly;
+   - repeat staging skips already staged Gmail message IDs.
+   - Run the parser smoke test AND stageHdfcEmails() against controlled real
+     Gmail test data before treating the live retrieval path as verified.
+
+4. Repository/live Apps Script source drift:
+   - The repository's main Code.gs at this audit still lacked the Version 8
+     fallback even though the live Apps Script had it and successfully staged
+     the EMI email.
+   - Any future source synchronization must start from the verified Version 8
+     live source, preserve PR #13/#14 parser logic and all original staging
+     safeguards, and be reviewed before deployment.
+   - Do not copy the older repository Code.gs over the live deployed project.
+
+
+TESTING AND REVIEW CHECKLIST BEFORE EVERY CHANGE
+------------------------------------------------
+
+Before coding:
+[ ] Read this file and the relevant README/docs.
+[ ] Inspect current main/target branch and exact file versions.
+[ ] Compare live Apps Script source with repository source when Apps Script is
+    involved.
+[ ] Identify protected behaviour affected by the proposed change.
+[ ] Ask for explicit approval if any protected behaviour must change.
+[ ] Identify tests and live verification required.
+
+After coding:
+[ ] Review the complete diff for unintended removals or unrelated changes.
+[ ] Run the full Python unit-test suite:
+    python -m unittest discover -s tests -v
+[ ] Run applicable static/syntax checks and workflow checks.
+[ ] Verify both Apps Script and Python parser behaviour when both are changed.
+[ ] Verify MIME extraction separately from parser fixtures.
+[ ] Verify staging schema, message-ID idempotency, cutoff and PENDING status.
+[ ] Verify privacy: no VPA, raw body, token, Gmail ID, or private reference in
+    monthly rows, reports, logs, or public API response.
+[ ] Verify fail-closed behaviour before monthly writes.
+[ ] Verify BOB SMS ingestion and pre-cutoff HDFC history remain unchanged.
+[ ] Review every changed file and the final diff; do not rely only on passing
+    tests.
+[ ] Do not trigger production workflow or deploy Apps Script unless explicitly
+    authorized.
+[ ] Update this file with the issue, root cause, fix, tests and PR link.
+
+Repository audit reference
+--------------------------
+At creation time:
+- Repository: vinay3301/TRANSACTIONS_TRACKER
+- Default branch: main
+- Merged PR history reviewed: #1 through #14
+- The repository main-branch apps_script/hdfc_email_staging/Code.gs did not
+  yet match the verified live Version 8 Apps Script source.
+- This document is a protection guide, not a substitute for reading the code,
+  tests, and actual PR diffs.
