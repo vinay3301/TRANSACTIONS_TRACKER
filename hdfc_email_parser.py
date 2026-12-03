@@ -16,7 +16,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def _amount(text: str) -> Optional[float]:
-    match = re.search(r"\bRs\.?\s*([\d,]+(?:\.\d{1,2})?)", text, re.IGNORECASE)
+    match = re.search(r"(?:\bRs\.?|\bINR|₹)\s*([\d,]+(?:\.\d{1,2})?)", text, re.IGNORECASE)
     if not match:
         return None
     return round(float(match.group(1).replace(",", "")), 2)
@@ -24,7 +24,7 @@ def _amount(text: str) -> Optional[float]:
 
 def _parse_date(value: str) -> Optional[str]:
     value = " ".join(value.strip().split())
-    formats = ("%d-%m-%y", "%d-%m-%Y", "%d %b, %Y", "%d %B, %Y", "%d %b %Y", "%d %B %Y")
+    formats = ("%d-%m-%y", "%d-%m-%Y", "%d-%b-%y", "%d-%b-%Y", "%d %b, %Y", "%d %B, %Y", "%d %b %Y", "%d %B %Y")
     for date_format in formats:
         try:
             return datetime.strptime(value, date_format).strftime("%Y-%m-%d")
@@ -176,4 +176,82 @@ def parse_hdfc_email(
                 reference_id=reference_id, received_at_ms=received_at_ms,
             )
 
+    # Generic fallback for new HDFC transaction templates.
+    generic = _parse_generic_transaction(
+        message_id, text, amount, reference_id, received_at_ms
+    )
+    if generic is not None:
+        return generic
+
     return None
+
+
+def _parse_generic_transaction(message_id, text, amount, reference_id, received_at_ms):
+    """Conservative field-based fallback inspired by the original SMS classifier."""
+    lower = text.lower()
+    non_transaction_terms = (
+        "will be debited", "is due on", "due date", "emi alert", "reminder",
+        "keep your account funded", "avoid charges", "re-presentation",
+        "scheduled for", "to be debited",
+    )
+    if any(term in lower for term in non_transaction_terms):
+        return None
+
+    debit_terms = ("has been debited", "is debited", "debited", "withdrawn",
+                   "withdrawal", "spent", "purchase", "paid from")
+    credit_terms = ("has been credited", "is credited", "credited", "received",
+                    "deposit", "refund", "cashback")
+    is_debit = any(term in lower for term in debit_terms)
+    is_credit = any(term in lower for term in credit_terms)
+    if is_debit == is_credit:
+        return None
+    direction = "DEBIT" if is_debit else "CREDIT"
+
+    date_match = re.search(
+        r"\bon\s+(\d{1,2}[- ](?:[A-Za-z]{3,9}|\d{1,2})[- ]\d{2,4})\b",
+        text, re.IGNORECASE,
+    )
+    if not date_match:
+        date_match = re.search(
+            r"\bDate\s*:\s*(\d{1,2}[- ](?:[A-Za-z]{3,9}|\d{1,2})[- ]\d{2,4})\b",
+            text, re.IGNORECASE,
+        )
+    date = _parse_date(date_match.group(1)) if date_match else None
+    if not date:
+        return None
+
+    description = ""
+    description_patterns = (
+        r"\btowards?\s+(.+?)(?=\s+(?:with\s+UMRN|UMRN|\b(?:on|dated)\s+\d)|$)",
+        r"\b(?:at|by)\s+(.+?)(?=\s+(?:on|dated)\s+\d|$)",
+    )
+    for pattern in description_patterns:
+        found = re.search(pattern, text, re.IGNORECASE)
+        if found:
+            description = found.group(1).strip(" .,:;-\t")
+            break
+    if not description:
+        found = re.search(
+            r"\bto\s+(?!your\s+HDFC|HDFC\s+Bank\s+Account)(.+?)(?=\s+(?:on|dated)\s+\d|$)",
+            text, re.IGNORECASE,
+        )
+        if found:
+            description = found.group(1).strip(" .,:;-\t")
+    if not description or len(description) > 120:
+        return None
+
+    account = re.search(
+        r"(?:account\s+number|account\s+ending(?:\s+in)?)\s+[^\s]*?(\d{4})\b",
+        text, re.IGNORECASE,
+    )
+    if not account:
+        account = re.search(r"\bA/c\s*[Xx*]*(\d{4})\b", text, re.IGNORECASE)
+    transaction_type = (
+        "ACH" if any(term in lower for term in ("ach", "nach", "umrn", "mandate", "emi"))
+        else "OTHER"
+    )
+    return _record(
+        message_id, transaction_type, direction, amount, date, description,
+        account_last4=account.group(1) if account else None,
+        reference_id=reference_id, received_at_ms=received_at_ms,
+    )

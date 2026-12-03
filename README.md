@@ -48,14 +48,15 @@ The HDFC cutoff uses the **transaction date in the alert**, not simply its recei
 
 ### Supported templates
 
-The Apps Script parser currently supports only:
+The Apps Script and Python parsers handle known formats first, then use a conservative field-based fallback for unfamiliar alerts from the configured HDFC sender.
 
+Known formats:
 1. UPI debit
 2. UPI credit
 3. Debit-card purchase (debit)
 4. ATM cash withdrawal
 
-Card credits, IMPS, NEFT, RTGS, refunds/reversals, charges, interest, and other unimplemented templates are ignored rather than guessed. Add new formats only after obtaining real samples and adding regression tests.
+The fallback identifies explicit debit/credit wording, amount, transaction date, and a meaningful counterparty/merchant description. ACH/NACH/mandate/EMI wording is classified as ACH. Reminder, due-date, scheduled-debit, ambiguous-direction, missing-date, and missing-description messages are rejected rather than treated as completed transactions. UMRN/reference values remain private staging metadata. Sender identity alone never causes a message to be staged. New real-world formats should still receive regression tests before being considered fully supported.
 
 ### Parsing and time rules
 
@@ -226,7 +227,7 @@ Run the complete suite locally:
 python -m unittest discover -s tests -v
 ```
 
-Coverage includes contact mapping and SMS counterparty extraction; the four HDFC email templates; cutoff and IST time conversion; VPA/reference privacy; staging schema, IDs, amounts, directions and times; email-only monthly rebuilding and idempotency; preservation of old HDFC/BOB rows; and fail-closed staging-client behaviour.
+Coverage includes contact mapping and SMS counterparty extraction; known HDFC email templates and generic ACH/EMI fallback; cutoff and IST time conversion; VPA/reference privacy; staging schema, IDs, amounts, directions and times; email-only monthly rebuilding and idempotency; preservation of old HDFC/BOB rows; and fail-closed staging-client behaviour.
 
 | Workflow | Trigger | Purpose |
 |---|---|---|
@@ -242,7 +243,7 @@ The transaction workflow runs tests before downloading the SMS backup or running
 |---|---|
 | `TranscationsUpdater.py` | Main updater: contact mapping, BOB SMS parsing, monthly merge/dedup, HDFC integration, balances/reports, Termux notification |
 | `hdfc_email_integration.py` | Validates staging and rebuilds post-cutoff HDFC rows from email only |
-| `hdfc_email_parser.py` | Standalone Python parser for the four supported HDFC templates; covered by tests |
+| `hdfc_email_parser.py` | Standalone Python parser for known HDFC templates plus generic field-based transaction fallback; covered by tests |
 | `hdfc_email_dedup.py` | Extracts labelled reference IDs into private parser metadata; no SMS matching remains |
 | `hdfc_staging_client.py` | Calls the authenticated Apps Script Web App and validates aggregate results |
 | `apps_script/hdfc_email_staging/Code.gs` | Base Gmail MIME extraction, parser, staging-tab creation and message-ID idempotency |
@@ -282,7 +283,7 @@ PRs #1–#9 are merged into `main`.
 - Gmail message IDs, VPA values, raw email bodies, and reference IDs are not written to normal monthly transaction rows or the email report.
 - The staging tab is in the existing workbook and visible to people with workbook access. Hiding it is not a security boundary.
 - The updater does not change `stage_status`; records remain `PENDING` unless changed separately.
-- HDFC email support is limited to the four listed templates; unsupported formats are ignored.
+- HDFC email parsing handles known templates plus a conservative field-based fallback. Unrecognized or incomplete messages are not staged; review aggregate unsupported counts and add tests for new real-world formats.
 - The staging endpoint must be available and correctly configured for every updater run. Failure stops monthly sheet writes.
 - Existing monthly tabs from July 2026 onward are processed; missing month tabs are not created.
 - The workflow is not event-driven by Gmail. It runs when Termux dispatches it or a user manually starts it.
