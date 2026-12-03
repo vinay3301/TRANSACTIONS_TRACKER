@@ -2,8 +2,50 @@
 from __future__ import annotations
 
 import os
+import re
 
 import requests
+
+
+def _response_body_summary(value: object) -> str:
+    """Classify common gateway responses without logging arbitrary response text."""
+    body = str(value or "").lower()
+    if not body:
+        return "empty response body"
+    if "accounts.google.com" in body and ("signin" in body or "sign in" in body):
+        return "Google sign-in page"
+    if any(term in body for term in ("access denied", "permission denied", "not authorized")):
+        return "access denied"
+    if "deployment" in body and "not found" in body:
+        return "deployment not found"
+    if any(term in body for term in ("too many requests", "rate limit", "quota")):
+        return "rate limit or quota response"
+    if any(term in body for term in ("exception", "script error", "internal error")):
+        return "Apps Script error page"
+    return "response body omitted for privacy"
+
+
+def _safe_reason(value: object) -> str:
+    """Keep the HTTP reason phrase short and free of control characters."""
+    reason = re.sub(r"[^A-Za-z0-9 ._-]", "", str(value or ""))
+    return reason[:80] or "unknown reason"
+
+
+def _http_error_diagnostic(exc: requests.HTTPError) -> str:
+    """Build useful HTTP diagnostics without logging response content."""
+    response = exc.response
+    if response is None:
+        return f"HTTP response unavailable ({type(exc).__name__})"
+
+    status = response.status_code
+    reason = _safe_reason(getattr(response, "reason", "") or "")
+    content_type = response.headers.get("Content-Type", "unknown")
+    body = _response_body_summary(getattr(response, "text", ""))
+    body_bytes = len(getattr(response, "content", b"") or b"")
+    return (
+        f"HTTP {status} {reason}; content-type={content_type}; "
+        f"response-summary={body}; response-bytes={body_bytes}"
+    )
 
 
 def stage_hdfc_emails_before_update() -> dict:
@@ -27,11 +69,17 @@ def stage_hdfc_emails_before_update() -> dict:
         )
         response.raise_for_status()
         result = response.json()
+    except requests.HTTPError as exc:
+        diagnostic = _http_error_diagnostic(exc)
+        raise RuntimeError(
+            "HDFC Gmail staging request was rejected: "
+            f"{diagnostic}. Monthly transaction updates were not started."
+        ) from None
     except requests.RequestException as exc:
-        # Do not include request headers or the secret in error output.
         raise RuntimeError(
             f"HDFC Gmail staging request failed ({type(exc).__name__}). "
-            "Monthly transaction updates were not started."
+            "No HTTP response was available. Monthly transaction updates "
+            "were not started."
         ) from None
     except ValueError:
         raise RuntimeError(
@@ -45,7 +93,6 @@ def stage_hdfc_emails_before_update() -> dict:
             if isinstance(result, dict)
             else "invalid_response"
         )
-        # Only allow a fixed set of non-sensitive server error codes into logs.
         allowed_errors = {
             "endpoint_not_configured",
             "invalid_request",
