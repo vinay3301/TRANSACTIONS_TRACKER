@@ -201,7 +201,7 @@ function htmlToReadableText_(html) {
 function parseHdfcAlert_(messageId, body, receivedAt) {
   if (!messageId || !body) return null;
   const text = String(body).replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
-  const amountMatch = text.match(/\bRs\.?\s*([\d,]+(?:\.\d{1,2})?)/i);
+  const amountMatch = text.match(/(?:\bRs\.?|\bINR|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);
   if (!amountMatch) return null;
   const amount = Number(amountMatch[1].replace(/,/g, ""));
   if (!Number.isFinite(amount)) return null;
@@ -360,6 +360,7 @@ function testHdfcEmailParser() {
     {
       name: "UPI debit",
       body: "Rs.5.00 is debited from your account ending 4299 towards VPA ******4026@ybl (Sri Ravi FANCY store) on 02-12-26. UPI transaction reference no.: 250596163366.",
+    /\bUMRN\s*[:#.-]?\s*([A-Z0-9]{8,})/i,
       expected: { transaction_type: "UPI", direction: "DEBIT", date: "2026-12-02", description: "SRI RAVI FANCY STORE", account_last4: "4299", time: "14:40:11" }
     },
     {
