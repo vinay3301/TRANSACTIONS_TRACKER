@@ -3,8 +3,16 @@ from __future__ import annotations
 
 import os
 import re
+import time
 
 import requests
+
+
+# Retry only failures that may be temporary. The Apps Script endpoint is
+# idempotent by Gmail message ID and serializes staging with a script lock.
+_RETRYABLE_HTTP_STATUSES = {429, 500, 502, 503, 504}
+_HTTP_RETRY_DELAYS_SECONDS = (5, 15, 30)  # Three retries after the first attempt.
+_TRANSPORT_RETRY_DELAYS_SECONDS = (5, 15)  # Two retries after the first attempt.
 
 
 def _response_body_summary(value: object) -> str:
@@ -48,6 +56,58 @@ def _http_error_diagnostic(exc: requests.HTTPError) -> str:
     )
 
 
+def _post_with_retries(endpoint: str, token: str):
+    """POST the idempotent staging request with bounded transient-error retries."""
+    payload = {"action": "stage_hdfc_emails", "token": token}
+    headers = {"Content-Type": "application/json"}
+    http_retries = 0
+    transport_retries = 0
+
+    while True:
+        try:
+            response = requests.post(
+                endpoint,
+                json=payload,
+                headers=headers,
+                timeout=(10, 120),
+            )
+            response.raise_for_status()
+            return response
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            if (
+                status in _RETRYABLE_HTTP_STATUSES
+                and http_retries < len(_HTTP_RETRY_DELAYS_SECONDS)
+            ):
+                delay = _HTTP_RETRY_DELAYS_SECONDS[http_retries]
+                http_retries += 1
+                time.sleep(delay)
+                continue
+            diagnostic = _http_error_diagnostic(exc)
+            raise RuntimeError(
+                "HDFC Gmail staging request was rejected: "
+                f"{diagnostic}. Monthly transaction updates were not started."
+            ) from None
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            if transport_retries < len(_TRANSPORT_RETRY_DELAYS_SECONDS):
+                delay = _TRANSPORT_RETRY_DELAYS_SECONDS[transport_retries]
+                transport_retries += 1
+                time.sleep(delay)
+                continue
+            raise RuntimeError(
+                "HDFC Gmail staging request failed after "
+                f"{transport_retries + 1} attempts ({type(exc).__name__}). "
+                "No HTTP response was available. Monthly transaction updates "
+                "were not started."
+            ) from None
+        except requests.RequestException as exc:
+            raise RuntimeError(
+                f"HDFC Gmail staging request failed ({type(exc).__name__}). "
+                "No HTTP response was available. Monthly transaction updates "
+                "were not started."
+            ) from None
+
+
 def stage_hdfc_emails_before_update() -> dict:
     """Request Gmail staging and fail closed unless Apps Script confirms success."""
     endpoint = os.environ.get("HDFC_STAGING_WEB_APP_URL", "").strip()
@@ -60,27 +120,9 @@ def stage_hdfc_emails_before_update() -> dict:
             "GitHub Actions secrets before running the transaction updater."
         )
 
+    response = _post_with_retries(endpoint, token)
     try:
-        response = requests.post(
-            endpoint,
-            json={"action": "stage_hdfc_emails", "token": token},
-            headers={"Content-Type": "application/json"},
-            timeout=(10, 120),
-        )
-        response.raise_for_status()
         result = response.json()
-    except requests.HTTPError as exc:
-        diagnostic = _http_error_diagnostic(exc)
-        raise RuntimeError(
-            "HDFC Gmail staging request was rejected: "
-            f"{diagnostic}. Monthly transaction updates were not started."
-        ) from None
-    except requests.RequestException as exc:
-        raise RuntimeError(
-            f"HDFC Gmail staging request failed ({type(exc).__name__}). "
-            "No HTTP response was available. Monthly transaction updates "
-            "were not started."
-        ) from None
     except ValueError:
         raise RuntimeError(
             "HDFC Gmail staging returned an invalid response. "
