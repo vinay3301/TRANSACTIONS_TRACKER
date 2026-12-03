@@ -256,7 +256,57 @@ function parseHdfcAlert_(messageId, body, receivedAt) {
         reference_id: referenceId, receivedAt: receivedAt
       });
   }
+
+  const generic = parseGenericHdfcTransaction_(
+    messageId, text, amount, referenceId, receivedAt
+  );
+  if (generic) return generic;
   return null;
+}
+
+function parseGenericHdfcTransaction_(messageId, text, amount, referenceId, receivedAt) {
+  const lower = text.toLowerCase();
+  const ignored = [
+    "will be debited", "is due on", "due date", "emi alert", "reminder",
+    "keep your account funded", "avoid charges", "re-presentation",
+    "scheduled for", "to be debited"
+  ];
+  if (ignored.some(term => lower.includes(term))) return null;
+
+  const debit = ["has been debited", "is debited", "debited", "withdrawn",
+    "withdrawal", "spent", "purchase", "paid from"].some(term => lower.includes(term));
+  const credit = ["has been credited", "is credited", "credited", "received",
+    "deposit", "refund", "cashback"].some(term => lower.includes(term));
+  if (debit === credit) return null;
+
+  let dateMatch = text.match(/\\bon\\s+(\\d{1,2}[- ](?:[A-Za-z]{3,9}|\\d{1,2})[- ]\\d{2,4})\\b/i);
+  if (!dateMatch) dateMatch = text.match(/\\bDate\\s*:\\s*(\\d{1,2}[- ](?:[A-Za-z]{3,9}|\\d{1,2})[- ]\\d{2,4})\\b/i);
+  const date = dateMatch ? parseHdfcDate_(dateMatch[1]) : null;
+  if (!date || date < HDFC_CONFIG.cutoff) return null;
+
+  let description = "";
+  const patterns = [
+    /\\btowards?\\s+(.+?)(?=\\s+(?:with\\s+UMRN|UMRN|\\b(?:on|dated)\\s+\\d)|$)/i,
+    /\\b(?:at|by)\\s+(.+?)(?=\\s+(?:on|dated)\\s+\\d|$)/i
+  ];
+  for (const pattern of patterns) {
+    const found = text.match(pattern);
+    if (found) { description = found[1].trim().replace(/[ .,:;-]+$/, ""); break; }
+  }
+  if (!description) {
+    const found = text.match(/\\bto\\s+(?!your\\s+HDFC|HDFC\\s+Bank\\s+Account)(.+?)(?=\\s+(?:on|dated)\\s+\\d|$)/i);
+    if (found) description = found[1].trim().replace(/[ .,:;-]+$/, "");
+  }
+  if (!description || description.length > 120) return null;
+
+  let account = text.match(/(?:account\\s+number|account\\s+ending(?:\\s+in)?)\\s+[^\\s]*?(\\d{4})\\b/i);
+  if (!account) account = text.match(/A\\/c\\s*[Xx*]*(\\d{4})\\b/i);
+  const type = /\\b(?:ACH|NACH|UMRN|mandate|EMI)\\b/i.test(text) ? "ACH" : "OTHER";
+  return makeHdfcRecord_(messageId, type, debit ? "DEBIT" : "CREDIT", amount, date, description, {
+    account_last4: account ? account[1] : "",
+    reference_id: referenceId,
+    receivedAt: receivedAt
+  });
 }
 
 function makeHdfcRecord_(messageId, type, direction, amount, date, description, extra) {
