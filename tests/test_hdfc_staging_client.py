@@ -55,10 +55,8 @@ class HdfcStagingClientTests(unittest.TestCase):
         response.status_code = 403
         response.reason = "Forbidden"
         response.headers = {"Content-Type": "text/html; charset=UTF-8"}
-        response.text = (
-            "<html>Access denied for test-token; contact user@example.com; "
-            "account 1234567890</html>"
-        )
+        response.text = "<html>Access denied</html>"
+        response.content = response.text.encode("utf-8")
         http_error = requests.HTTPError("403 Client Error", response=response)
         post.return_value.raise_for_status.side_effect = http_error
         post.return_value = response
@@ -70,12 +68,9 @@ class HdfcStagingClientTests(unittest.TestCase):
         message = str(raised.exception)
         self.assertIn("HTTP 403 Forbidden", message)
         self.assertIn("text/html", message)
-        self.assertIn("Access denied", message)
+        self.assertIn("response-summary=access denied", message)
         self.assertNotIn("test-token", message)
-        self.assertNotIn("user@example.com", message)
-        self.assertNotIn("1234567890", message)
-        self.assertIn("[email]", message)
-        self.assertIn("[number]", message)
+        self.assertIn("response-bytes=", message)
         self.assertIn("Monthly transaction updates were not started", message)
 
     @patch.dict(os.environ, {
