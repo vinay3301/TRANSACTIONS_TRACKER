@@ -101,6 +101,19 @@ def parse_hdfc_email(
         return None
 
     text = " ".join(str(body).replace("\xa0", " ").split())
+    # Reuse the original SMS detector's non-transaction exclusions for email.
+    non_transaction_terms = (
+        "is due on",
+        "will be debited",
+        "keep your account funded",
+        "emi alert",
+        "reminder",
+        "avoid charges",
+        "re-presentation",
+    )
+    if any(term in text.lower() for term in non_transaction_terms):
+        return None
+
     amount = _amount(text)
     if amount is None:
         return None
