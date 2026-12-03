@@ -201,6 +201,19 @@ function htmlToReadableText_(html) {
 function parseHdfcAlert_(messageId, body, receivedAt) {
   if (!messageId || !body) return null;
   const text = String(body).replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+  // Same exclusions as the original HDFC SMS transaction detector.
+  const nonTransactionTerms = [
+    "is due on",
+    "will be debited",
+    "keep your account funded",
+    "emi alert",
+    "reminder",
+    "avoid charges",
+    "re-presentation"
+  ];
+  const lowerText = text.toLowerCase();
+  if (nonTransactionTerms.some(term => lowerText.includes(term))) return null;
+
   const amountMatch = text.match(/(?:\bRs\.?|\bINR|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);
   if (!amountMatch) return null;
   const amount = Number(amountMatch[1].replace(/,/g, ""));
