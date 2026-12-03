@@ -20,6 +20,10 @@
 - The Apps Script staging function uses a script lock and returns aggregate counts only.
 - No additional Apps Script timer, Gmail push/Pub/Sub, Termux schedule, or GitHub schedule is introduced.
 
+## Parsing policy
+
+The Apps Script and Python parsers handle known templates first, then apply a conservative field-based fallback to unfamiliar messages from the configured HDFC sender. The fallback requires an explicit amount, completed debit/credit wording, transaction date, and meaningful description. It recognizes ACH/NACH/mandate/EMI terms as ACH and retains a labelled UMRN only in private staging metadata. Due-date/reminder/scheduled-debit messages and ambiguous or incomplete messages are not staged. Sender identity alone is not sufficient to create a transaction.
+
 ## Tests
 
 Tests cover email-only rebuilding, duplicate legacy HDFC SMS removal, clearing when a rebuild has no remaining rows, pre-cutoff HDFC preservation, BOB SMS isolation, idempotent repeat runs, staging schema validation, missing/empty/ineligible staging, invalid transaction times, and duplicate Gmail message IDs.
